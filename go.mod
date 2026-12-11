@@ -1,6 +1,6 @@
 module github.com/PatrickMatthiesen/oh-my-dot
 
-go 1.27.4
+go 1.27.5
 
 require (
 	code.gitea.io/sdk/gitea v0.25.1 // indirect
