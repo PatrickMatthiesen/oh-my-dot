@@ -22,7 +22,7 @@ type previewSnapshotEntry struct {
 func snapshotPreviewTree(t *testing.T, root string) map[string]previewSnapshotEntry {
 	t.Helper()
 	snapshot := make(map[string]previewSnapshotEntry)
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, _ fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -30,7 +30,9 @@ func snapshotPreviewTree(t *testing.T, root string) map[string]previewSnapshotEn
 		if err != nil {
 			return err
 		}
-		info, err := entry.Info()
+		// Windows directory listings can return stale timestamps after setup writes.
+		// Query the path directly so both snapshots see current metadata.
+		info, err := os.Lstat(path)
 		if err != nil {
 			return err
 		}
@@ -49,6 +51,29 @@ func snapshotPreviewTree(t *testing.T, root string) map[string]previewSnapshotEn
 		t.Fatal(err)
 	}
 	return snapshot
+}
+
+func requirePreviewTreeUnchanged(t *testing.T, root string, before map[string]previewSnapshotEntry) {
+	t.Helper()
+	after := snapshotPreviewTree(t, root)
+	for path, old := range before {
+		current, ok := after[path]
+		switch {
+		case !ok:
+			t.Errorf("%s was removed", path)
+		case current.content != old.content:
+			t.Errorf("%s content changed", path)
+		case current.mode != old.mode:
+			t.Errorf("%s mode changed from %v to %v", path, old.mode, current.mode)
+		case !current.modTime.Equal(old.modTime):
+			t.Errorf("%s modification time changed from %v to %v", path, old.modTime, current.modTime)
+		}
+	}
+	for path := range after {
+		if _, ok := before[path]; !ok {
+			t.Errorf("%s was created", path)
+		}
+	}
 }
 
 func TestFeatureDryRunMatchesFileChanges(t *testing.T) {
@@ -98,9 +123,8 @@ func TestFeatureDryRunMatchesFileChanges(t *testing.T) {
 			if err != nil || !strings.Contains(output, tt.output) || !strings.Contains(output, "Unchanged profile hooks") {
 				t.Fatalf("preview %v: %s %v", tt.args, output, err)
 			}
-			if !reflect.DeepEqual(before, snapshotPreviewTree(t, root)) || !reflect.DeepEqual(profiles, snapshotPreviewTree(t, home)) {
-				t.Fatal("dry run changed repository files, Git metadata, or profiles")
-			}
+			requirePreviewTreeUnchanged(t, root, before)
+			requirePreviewTreeUnchanged(t, home, profiles)
 			if out, err := runLifecycleCommand(t, root, tt.args...); err != nil {
 				t.Fatalf("apply %v: %s %v", tt.args, out, err)
 			}
@@ -181,9 +205,7 @@ func TestFeatureDryRunValidationDoesNotWrite(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("preview got %q and %v, want %q", output, err, tt.want)
 			}
-			if !reflect.DeepEqual(before, snapshotPreviewTree(t, root)) {
-				t.Fatal("invalid dry run changed repository files or Git metadata")
-			}
+			requirePreviewTreeUnchanged(t, root, before)
 		})
 	}
 }
@@ -226,9 +248,7 @@ func TestFeatureDryRunRefreshReportsStaleTemplates(t *testing.T) {
 			if err != nil || !strings.Contains(output, "Update "+filepath.ToSlash(relative)) {
 				t.Fatalf("preview got %q and %v", output, err)
 			}
-			if !reflect.DeepEqual(before, snapshotPreviewTree(t, root)) {
-				t.Fatal("refresh preview changed repository files or Git metadata")
-			}
+			requirePreviewTreeUnchanged(t, root, before)
 		})
 	}
 }

@@ -154,9 +154,7 @@ func TestFeatureMoveNoOpAndInvalid(t *testing.T) {
 			} else if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("got %q and %v, want %q", output, err, tt.want)
 			}
-			if !reflect.DeepEqual(before, snapshotPreviewTree(t, root)) {
-				t.Fatal("move changed repository files or Git metadata")
-			}
+			requirePreviewTreeUnchanged(t, root, before)
 		})
 	}
 
@@ -169,9 +167,7 @@ func TestFeatureMoveNoOpAndInvalid(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), `duplicate feature "second"`) {
 		t.Fatalf("ambiguous anchor got %v", err)
 	}
-	if !reflect.DeepEqual(before, snapshotPreviewTree(t, root)) {
-		t.Fatal("ambiguous move changed repository files or Git metadata")
-	}
+	requirePreviewTreeUnchanged(t, root, before)
 }
 
 func TestFeatureMoveRestoresPrivateOrderOnFailure(t *testing.T) {
