@@ -51,7 +51,7 @@ Examples:
   oh-my-dot feature add kubectl-completion --shell bash
   oh-my-dot feature add core-aliases --all`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: silenceUsageOnRun(state.runFeatureAdd),
+		RunE: state.runFeatureAdd,
 	}
 
 	featureUpdateCmd := &cobra.Command{
@@ -77,7 +77,7 @@ Examples:
   oh-my-dot feature update --all --shell powershell
   oh-my-dot feature update --local --all`,
 		Args: state.validateFeatureUpdateArgs,
-		RunE: silenceUsageOnRun(state.runFeatureUpdate),
+		RunE: state.runFeatureUpdate,
 	}
 
 	featureRemoveCmd := &cobra.Command{
@@ -99,7 +99,7 @@ Examples:
   oh-my-dot feature remove kubectl-completion --shell bash
   oh-my-dot feature remove core-aliases --all`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: silenceUsageOnRun(state.runFeatureRemove),
+		RunE: state.runFeatureRemove,
 	}
 
 	featureListCmd := &cobra.Command{
@@ -123,7 +123,7 @@ Examples:
   oh-my-dot feature enable git-prompt
   oh-my-dot feature enable kubectl-completion --shell bash`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: silenceUsageOnRun(state.runFeatureEnable),
+		RunE: state.runFeatureEnable,
 	}
 
 	featureDisableCmd := &cobra.Command{
@@ -136,7 +136,7 @@ Examples:
   oh-my-dot feature disable git-prompt
   oh-my-dot feature disable kubectl-completion --shell bash`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: silenceUsageOnRun(state.runFeatureDisable),
+		RunE: state.runFeatureDisable,
 	}
 
 	featureInfoCmd := &cobra.Command{
@@ -166,7 +166,7 @@ Examples:
   oh-my-dot feature configure
   oh-my-dot feature configure oh-my-posh --shell powershell --option theme=pure
   oh-my-dot feature configure oh-my-posh --shell bash --reset-option config_file`,
-		Args: cobra.MaximumNArgs(1), RunE: silenceUsageOnRun(state.runFeatureConfigure),
+		Args: cobra.MaximumNArgs(1), RunE: state.runFeatureConfigure,
 	}
 	featureConfigureCmd.Flags().StringSliceVar(&state.flagShell, "shell", nil, "Configure specific installed shells")
 	featureConfigureCmd.Flags().StringSliceVar(&state.flagOption, "option", nil, "Change an option (key=value); repeatable")
@@ -210,6 +210,11 @@ Examples:
 
 	featureDisableCmd.Flags().StringSliceVar(&state.flagShell, "shell", nil, "Target specific shell(s)")
 	featureDisableCmd.Flags().BoolVar(&state.flagAll, "all", false, "Disable in all shells")
+
+	for _, cmd := range []*cobra.Command{featureAddCmd, featureRemoveCmd, featureEnableCmd, featureDisableCmd, featureConfigureCmd, featureUpdateCmd} {
+		cmd.Flags().Bool("dry-run", false, "Preview feature changes without writing files")
+		cmd.RunE = silenceUsageOnRun(state.featurePreviewRun(cmd.RunE))
+	}
 
 	return featureCmd
 }

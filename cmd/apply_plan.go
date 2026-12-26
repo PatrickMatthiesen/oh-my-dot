@@ -19,13 +19,14 @@ import (
 )
 
 type applyAction struct {
-	kind    string
-	source  string
-	target  string
-	shell   string
-	state   string
-	warning string
-	err     error
+	runtimeFiles []shell.FeatureFileChange
+	kind         string
+	source       string
+	target       string
+	shell        string
+	state        string
+	warning      string
+	err          error
 }
 
 func inspectApplyLink(source, target string, allowOutsideHome bool) applyAction {
@@ -174,11 +175,12 @@ func planApply(repoPath string, noShell, allowOutsideHome bool) ([]applyAction, 
 			actions = append(actions, applyAction{kind: "hook", shell: shellName, state: "unavailable", warning: "shell executable is not installed"})
 			continue
 		}
-		if err := shell.ValidateRuntimeScripts(repoPath, shellName); err != nil {
+		files, err := shell.PreviewRuntimeScripts(repoPath, shellName)
+		if err != nil {
 			actions = append(actions, applyAction{kind: "runtime", shell: shellName, err: fmt.Errorf("prepare %s runtime: %w", shellName, err)})
 			continue
 		}
-		actions = append(actions, applyAction{kind: "runtime", shell: shellName, state: "update"})
+		actions = append(actions, applyAction{kind: "runtime", shell: shellName, state: "update", runtimeFiles: files})
 		// PowerShell discovery uses -NoProfile and reads only its profile path. It
 		// never sources the user's profile or any configured feature.
 		target, err := shell.ResolveProfilePath(config)
@@ -226,6 +228,12 @@ func runApply(cmd *cobra.Command, _ []string) error {
 		}
 		if action.warning != "" {
 			fmt.Fprintf(cmd.OutOrStdout(), "Warning: %s: %s\n", name, action.warning)
+		}
+		if dryRun && action.kind == "runtime" {
+			for _, file := range action.runtimeFiles {
+				fmt.Fprintf(cmd.OutOrStdout(), "runtime: %s (%s)\n", file.Path, strings.ToLower(file.Action))
+			}
+			continue
 		}
 		if dryRun || action.state != "create" {
 			fmt.Fprintf(cmd.OutOrStdout(), "%s: %s (%s)\n", action.kind, name, action.state)

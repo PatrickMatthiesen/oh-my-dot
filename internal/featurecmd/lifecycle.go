@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/catalog"
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/interactive"
@@ -24,7 +25,7 @@ func (state *commandState) loadSelection(cmd *cobra.Command, args []string, disa
 		return "", nil, err
 	}
 	if len(args) == 0 {
-		if !interactive.ShouldPrompt(cmd, false) {
+		if !shouldPromptForFeature(cmd) {
 			return "", nil, usageErrorf(cmd, "feature name required; specify a feature and --shell (or --all), or run in a terminal to select")
 		}
 		var eligible []featureRecord
@@ -87,7 +88,7 @@ func (state *commandState) loadSelection(cmd *cobra.Command, args []string, disa
 			}
 		}
 	}
-	if !interactive.ShouldPrompt(cmd, false) {
+	if !shouldPromptForFeature(cmd) {
 		return "", nil, usageErrorf(cmd, "feature %q is installed in multiple shells; specify --shell or --all", name)
 	}
 	if !state.flagLocal {
@@ -132,16 +133,36 @@ func (state *commandState) runFeatureLoad(cmd *cobra.Command, args []string, dis
 		plans = append(plans, plan)
 		changed = changed || plan.Changed
 	}
-	if !changed {
+	if !changed && !featureDryRun(cmd) {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s already has the requested load settings.\n", name)
 		return nil
 	}
-	if !state.flagLocal {
+	if changed && !state.flagLocal {
 		if err := preflightFeatureMutation(state.repoPathProvider()); err != nil {
 			return err
 		}
 	}
 	var failures []error
+	if featureDryRun(cmd) {
+		action := "enable "
+		if disabled {
+			action = "disable "
+		}
+		intent := action + name + " in the shared manifest"
+		if state.flagLocal {
+			intent = action + name + " on this device"
+		}
+		if state.flagStrategy != "" {
+			intent += " with strategy " + state.flagStrategy
+		}
+		if len(state.flagOnCommand) > 0 {
+			intent += " for commands " + strings.Join(state.flagOnCommand, ", ")
+		}
+		for index, plan := range plans {
+			failures = append(failures, printPreparedFeaturePreview(cmd, state.repoPathProvider(), shells[index], intent, plan))
+		}
+		return errors.Join(failures...)
+	}
 	completed := 0
 	for index, plan := range plans {
 		if !plan.Changed {
@@ -190,7 +211,7 @@ func (state *commandState) configureSelection(cmd *cobra.Command, args []string)
 		name = args[0]
 	}
 	if name == "" {
-		if !interactive.ShouldPrompt(cmd, false) {
+		if !shouldPromptForFeature(cmd) {
 			return "", nil, usageErrorf(cmd, "feature name required; use feature configure <feature> --shell <shell> --option key=value")
 		}
 		names := make(map[string]bool)
@@ -228,7 +249,7 @@ func (state *commandState) configureSelection(cmd *cobra.Command, args []string)
 		return "", nil, fmt.Errorf("feature %q is not installed in selected shells", name)
 	}
 	if len(selected) > 1 && len(state.flagShell) == 0 {
-		if !interactive.ShouldPrompt(cmd, false) {
+		if !shouldPromptForFeature(cmd) {
 			return "", nil, usageErrorf(cmd, "feature %q is installed in multiple shells; specify --shell", name)
 		}
 		if !state.flagLocal {

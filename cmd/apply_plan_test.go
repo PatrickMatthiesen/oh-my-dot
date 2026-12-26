@@ -76,10 +76,14 @@ func TestApplyRebuildsPrivateRuntimeAfterSharedManifestChanges(t *testing.T) {
 	viper.Set("repo-path", repo)
 	command := &cobra.Command{}
 	command.Flags().Bool("dry-run", true, "")
-	command.SetOut(&bytes.Buffer{})
+	var output bytes.Buffer
+	command.SetOut(&output)
 	before := snapshot()
 	if err := runApply(command, nil); err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "init.local.sh (update)") || !strings.Contains(output.String(), "init.sh (update)") {
+		t.Fatalf("preview omitted changed scripts: %s", output.String())
 	}
 	if !reflect.DeepEqual(before, snapshot()) {
 		t.Fatal("apply preview changed files")

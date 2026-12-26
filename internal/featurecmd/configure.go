@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/catalog"
-	"github.com/PatrickMatthiesen/oh-my-dot/internal/interactive"
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/options"
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/shell"
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/validation"
@@ -55,7 +54,7 @@ func (state *commandState) runFeatureConfigure(cmd *cobra.Command, args []string
 		}
 	}
 	interactiveEdit := len(state.flagOption) == 0 && len(state.flagResetOption) == 0
-	if interactiveEdit && !interactive.ShouldPrompt(cmd, false) {
+	if interactiveEdit && !shouldPromptForFeature(cmd) {
 		return usageErrorf(cmd, "no changes specified; pass --option key=value or --reset-option name, or run in a terminal to edit current values")
 	}
 	if interactiveEdit && !state.flagLocal {
@@ -144,11 +143,11 @@ func (state *commandState) runFeatureConfigure(cmd *cobra.Command, args []string
 		plans = append(plans, plan)
 		changed = changed || plan.Changed
 	}
-	if !changed {
+	if !changed && !featureDryRun(cmd) {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s already has the requested options.\n", name)
 		return nil
 	}
-	if !state.flagLocal {
+	if changed && !state.flagLocal {
 		if err := preflightFeatureMutation(state.repoPathProvider()); err != nil {
 			return err
 		}
@@ -156,6 +155,14 @@ func (state *commandState) runFeatureConfigure(cmd *cobra.Command, args []string
 	var failures []error
 	completed := 0
 	for index, plan := range plans {
+		if featureDryRun(cmd) {
+			intent := "configure shared options for " + name
+			if state.flagLocal {
+				intent = "configure private options for " + name
+			}
+			failures = append(failures, printPreparedFeaturePreview(cmd, state.repoPathProvider(), records[index].Shell, intent, plan))
+			continue
+		}
 		if !plan.Changed {
 			continue
 		}

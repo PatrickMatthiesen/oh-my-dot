@@ -3,8 +3,10 @@ package shell
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/catalog"
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/fileops"
@@ -70,18 +72,30 @@ func InitializeShellDirectory(repoPath, shellName string) error {
 
 // AddFeatureToShell adds a feature to a specific shell
 func AddFeatureToShell(repoPath, shellName, featureName string, strategy string, onCommand []string, disabled bool, options map[string]any) error {
-	// Check if shell directory exists, if not initialize it
-	if !ShellDirectoryExists(repoPath, shellName) {
-		if err := InitializeShellDirectory(repoPath, shellName); err != nil {
-			return fmt.Errorf("failed to initialize shell directory: %w", err)
-		}
-	}
+	return addFeatureToShell(repoPath, shellName, featureName, strategy, onCommand, disabled, options, nil)
+}
 
-	// Load manifest
+// PreviewFeatureAddition checks the selected addition and reports its file changes.
+func PreviewFeatureAddition(repoPath, shellName, featureName, strategy string, onCommand []string, disabled bool, options map[string]any, local bool) ([]FeatureFileChange, error) {
+	preview := &featurePreview{}
+	add := addFeatureToShell
+	if local {
+		add = addLocalFeatureToShell
+	}
+	err := add(repoPath, shellName, featureName, strategy, onCommand, disabled, options, preview)
+	return preview.changes, err
+}
+
+func addFeatureToShell(repoPath, shellName, featureName, strategy string, onCommand []string, disabled bool, options map[string]any, preview *featurePreview) error {
+	initialize := !ShellDirectoryExists(repoPath, shellName)
 	manifestPath := GetManifestPath(repoPath, shellName)
-	m, err := manifest.ParseManifest(manifestPath)
-	if err != nil {
-		return fmt.Errorf("failed to parse manifest: %w", err)
+	m := &manifest.FeatureManifest{Features: []manifest.FeatureConfig{}}
+	if !initialize {
+		var err error
+		m, err = manifest.ParseManifest(manifestPath)
+		if err != nil {
+			return fmt.Errorf("failed to parse manifest: %w", err)
+		}
 	}
 
 	// Get feature metadata from catalog
@@ -111,30 +125,30 @@ func AddFeatureToShell(repoPath, shellName, featureName string, strategy string,
 		return fmt.Errorf("failed to add feature to manifest: %w", err)
 	}
 
-	// Write manifest
-	if err := manifest.WriteManifest(manifestPath, m); err != nil {
-		return fmt.Errorf("failed to write manifest: %w", err)
-	}
-
-	// Create feature file template
 	featurePath, err := GetFeatureFilePath(repoPath, shellName, featureName)
 	if err != nil {
 		return err
 	}
-
-	// Try catalog template first, then generic template
-	var featureContent string
-	if catalog.HasFeatureTemplate(featureName, shellName) {
-		if err := catalog.WriteFeatureTemplate(repoPath, shellName, featureName, options); err != nil {
-			return fmt.Errorf("failed to write feature template: %w", err)
+	content, err := renderFeatureAddition(shellName, featureName, metadata, options)
+	if err != nil {
+		return fmt.Errorf("render feature template: %w", err)
+	}
+	if preview != nil {
+		if err := preview.featureAddition(repoPath, shellName, initialize, manifestPath, featurePath, m, []byte(fileops.NormalizeLineEndings(content))); err != nil {
+			return err
 		}
-		// Template written successfully, no need to write again
-	} else {
-		// No catalog template, use generic template
-		featureContent = generateFeatureTemplate(shellName, featureName, metadata, options)
-		if err := fileops.WriteTextFileLF(featurePath, featureContent, 0644); err != nil {
-			return fmt.Errorf("failed to create feature file: %w", err)
+		return preview.runtime(repoPath, shellName, m, false)
+	}
+	if initialize {
+		if err := InitializeShellDirectory(repoPath, shellName); err != nil {
+			return fmt.Errorf("failed to initialize shell directory: %w", err)
 		}
+	}
+	if err := manifest.WriteManifest(manifestPath, m); err != nil {
+		return fmt.Errorf("failed to write manifest: %w", err)
+	}
+	if err := fileops.WriteTextFileLF(featurePath, content, 0644); err != nil {
+		return fmt.Errorf("failed to write feature template: %w", err)
 	}
 
 	// Regenerate init script to include the new feature
@@ -156,6 +170,17 @@ func RefreshFeatureTemplate(repoPath, shellName, featureName string, force ...bo
 	return plan.Apply()
 }
 
+func renderFeatureAddition(shellName, featureName string, metadata catalog.FeatureMetadata, options map[string]any) (string, error) {
+	if !catalog.HasFeatureTemplate(featureName, shellName) {
+		return generateFeatureTemplate(shellName, featureName, metadata, options), nil
+	}
+	template, err := catalog.GetFeatureTemplate(featureName, shellName)
+	if err != nil {
+		return "", err
+	}
+	return catalog.RenderFeatureTemplate(template, featureName, shellName, options)
+}
+
 // generateFeatureTemplate creates a template feature file
 func generateFeatureTemplate(shellName, featureName string, metadata catalog.FeatureMetadata, options map[string]any) string {
 	description := featureName
@@ -173,8 +198,8 @@ func generateFeatureTemplate(shellName, featureName string, metadata catalog.Fea
 	// Add option comments if provided
 	if len(options) > 0 {
 		template += "# Configured options:\n"
-		for key, value := range options {
-			template += fmt.Sprintf("#   %q: %q\n", key, fmt.Sprint(value))
+		for _, key := range slices.Sorted(maps.Keys(options)) {
+			template += fmt.Sprintf("#   %q: %q\n", key, fmt.Sprint(options[key]))
 		}
 		template += "\n"
 	}
@@ -184,6 +209,18 @@ func generateFeatureTemplate(shellName, featureName string, metadata catalog.Fea
 
 // RemoveFeatureFromShell removes a feature from a shell
 func RemoveFeatureFromShell(repoPath, shellName, featureName string) error {
+	return removeFeatureFromShell(repoPath, shellName, featureName, nil, false)
+}
+
+// PreviewSharedFeatureRemoval reports the effect of removing a shared feature.
+// If cleanup is requested, it includes deletion of any unused shell integration.
+func PreviewSharedFeatureRemoval(repoPath, shellName, featureName string, cleanup bool) ([]FeatureFileChange, error) {
+	preview := &featurePreview{}
+	err := removeFeatureFromShell(repoPath, shellName, featureName, preview, cleanup)
+	return preview.changes, err
+}
+
+func removeFeatureFromShell(repoPath, shellName, featureName string, preview *featurePreview, cleanup bool) error {
 	if err := ValidateSharedFeatureRemoval(repoPath, shellName, featureName); err != nil {
 		return err
 	}
@@ -209,6 +246,26 @@ func RemoveFeatureFromShell(repoPath, shellName, featureName string) error {
 	originalScript, err := readRuntimeFile(featurePath)
 	if err != nil && !os.IsNotExist(err) {
 		return err
+	}
+	if preview != nil {
+		preview.scriptPath = featurePath
+		preview.record(featurePath, originalScript, nil)
+		if err := preview.recordManifest(manifestPath, originalManifest, m); err != nil {
+			return err
+		}
+		if err := preview.runtime(repoPath, shellName, m, false); err != nil {
+			return err
+		}
+		if cleanup {
+			local, err := strictLocalManifest(GetLocalManifestPath(repoPath, shellName))
+			if err != nil {
+				return err
+			}
+			if len(manifest.MergeManifests(m, local).Features) == 0 {
+				return preview.shellCleanup(repoPath, shellName, featurePath)
+			}
+		}
+		return nil
 	}
 	scriptMode := os.FileMode(0644)
 	if info, err := os.Lstat(featurePath); err == nil {
@@ -273,6 +330,10 @@ func NeedsCleanup(repoPath, shellName string) (bool, error) {
 	if len(merged.Features) > 0 {
 		return false, nil
 	}
+	return shellDirectoryCanBeRemoved(repoPath, shellName, "")
+}
+
+func shellDirectoryCanBeRemoved(repoPath, shellName, removedFeature string) (bool, error) {
 	entries, err := os.ReadDir(GetShellDirectory(repoPath, shellName))
 	if err != nil {
 		return false, fmt.Errorf("inspect shell directory: %w", err)
@@ -298,8 +359,10 @@ func NeedsCleanup(repoPath, shellName string) (bool, error) {
 			if err != nil {
 				return false, fmt.Errorf("inspect remaining feature files: %w", err)
 			}
-			if len(files) > 0 {
-				return false, nil
+			for _, file := range files {
+				if file.Name() != removedFeature {
+					return false, nil
+				}
 			}
 		default:
 			return false, nil

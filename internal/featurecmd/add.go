@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -27,7 +28,7 @@ func (state *commandState) runFeatureAdd(cmd *cobra.Command, args []string) erro
 	if state.flagAll && len(state.flagShell) > 0 {
 		return usageErrorf(cmd, "choose --shell or --all, not both")
 	}
-	if len(args) == 0 && interactive.ShouldPrompt(cmd, false) {
+	if len(args) == 0 && shouldPromptForFeature(cmd) {
 		return state.runInteractiveFeatureAdd(cmd, repoPath)
 	}
 
@@ -105,7 +106,15 @@ func (state *commandState) runFeatureAdd(cmd *cobra.Command, args []string) erro
 			return err
 		}
 		if installed {
-			fileops.ColorPrintfn(fileops.Yellow, "Skipping %s in %s (already installed)", featureName, shellName)
+			if featureDryRun(cmd) {
+				path, err := shell.GetEffectiveFeatureFilePath(repoPath, shellName, featureName)
+				if err != nil {
+					return err
+				}
+				printFeaturePreview(cmd, repoPath, shellName, featureName+" (already installed)", []shell.FeatureFileChange{{Path: path, Action: "Unchanged"}})
+			} else {
+				fileops.ColorPrintfn(fileops.Yellow, "Skipping %s in %s (already installed)", featureName, shellName)
+			}
 		} else {
 			pendingShells = append(pendingShells, shellName)
 		}
@@ -138,7 +147,7 @@ func (state *commandState) runFeatureAdd(cmd *cobra.Command, args []string) erro
 	if inCatalog && len(metadata.Options) > 0 {
 
 		optionValues, err = options.ResolveOptionsForNonInteractiveWithOverrides(metadata, overrides)
-		if err != nil && interactive.ShouldPrompt(cmd, false) {
+		if err != nil && shouldPromptForFeature(cmd) {
 			optionValues, err = options.PromptForOptionsWithOverrides(metadata, overrides)
 			if errors.Is(err, interactive.ErrSkip) {
 				fileops.ColorPrintfn(fileops.Yellow, "Skipped %s", featureName)
@@ -157,6 +166,37 @@ func (state *commandState) runFeatureAdd(cmd *cobra.Command, args []string) erro
 
 	addedCount := 0
 	var failures []error
+	if featureDryRun(cmd) {
+		intent := "add "
+		if state.flagLocal {
+			intent += "private "
+		}
+		intent += featureName + " (" + strategy
+		if strategy == "on-command" {
+			intent += ": " + strings.Join(onCommand, ", ")
+		}
+		if state.flagDisabled {
+			intent += ", disabled"
+		}
+		intent += ")"
+		seen := make(map[shell.FeatureFileChange]bool)
+		for _, shellName := range targetShells {
+			changes, err := shell.PreviewFeatureAddition(repoPath, shellName, featureName, state.flagStrategy, state.flagOnCommand, state.flagDisabled, optionValues, state.flagLocal)
+			if err != nil {
+				failures = append(failures, fmt.Errorf("add feature to %s: %w", shellName, err))
+				continue
+			}
+			changes = slices.DeleteFunc(changes, func(change shell.FeatureFileChange) bool {
+				shown := seen[change]
+				seen[change] = true
+				return shown
+			})
+			if len(changes) > 0 {
+				printFeaturePreview(cmd, repoPath, shellName, intent, changes)
+			}
+		}
+		return errors.Join(failures...)
+	}
 	for _, shellName := range targetShells {
 		installed, err := featurePresent(repoPath, shellName, featureName)
 		if err != nil {
@@ -203,7 +243,7 @@ func (state *commandState) runFeatureAdd(cmd *cobra.Command, args []string) erro
 }
 
 func (state *commandState) runInteractiveFeatureAdd(cmd *cobra.Command, repoPath string) error {
-	if !interactive.ShouldPrompt(cmd, false) {
+	if !shouldPromptForFeature(cmd) {
 		return fmt.Errorf("cannot run interactive mode in non-interactive environment")
 	}
 	if !state.flagLocal {
@@ -510,7 +550,7 @@ func (state *commandState) selectShells(cmd *cobra.Command, metadata catalog.Fea
 	}
 
 	if currentShellSupported && len(supportedShells) > 1 {
-		if !interactive.ShouldPrompt(cmd, false) {
+		if !shouldPromptForFeature(cmd) {
 			return nil, usageErrorf(
 				cmd,
 				"cannot prompt for shell selection in non-interactive mode\nPlease specify target shell(s):\n  --shell bash          Add to specific shell\n  --all                 Add to all supported shells\n\nExample: %s feature add %s --shell bash",
@@ -531,7 +571,7 @@ func (state *commandState) selectShells(cmd *cobra.Command, metadata catalog.Fea
 		)
 	}
 
-	if !interactive.ShouldPrompt(cmd, false) {
+	if !shouldPromptForFeature(cmd) {
 		return nil, usageErrorf(cmd, "feature does not support current shell, cannot prompt in non-interactive mode\nPlease specify target shell(s) with --shell flag\n\nSupported shells: %v", supportedShells)
 	}
 	if !state.flagLocal {

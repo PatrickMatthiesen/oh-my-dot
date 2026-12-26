@@ -43,7 +43,7 @@ func (state *commandState) runFeatureUpdate(cmd *cobra.Command, args []string) e
 	if state.flagLocal {
 		return state.runLocalFeatureUpdate(cmd, args)
 	}
-	if state.flagInteractive || (len(args) == 0 && !state.flagAll && interactive.ShouldPrompt(cmd, false)) {
+	if state.flagInteractive || (len(args) == 0 && !state.flagAll && shouldPromptForFeature(cmd)) {
 		if len(args) > 0 {
 			return usageErrorf(cmd, "interactive mode does not accept a feature name")
 		}
@@ -53,7 +53,7 @@ func (state *commandState) runFeatureUpdate(cmd *cobra.Command, args []string) e
 
 	if len(args) == 0 {
 		if state.flagAll {
-			return state.runAllFeatureUpdates(repoPath, alias)
+			return state.runAllFeatureUpdates(cmd, repoPath, alias)
 		}
 
 		return usageErrorf(cmd, "feature name required (or use -i for interactive mode)")
@@ -70,8 +70,11 @@ func (state *commandState) runFeatureUpdate(cmd *cobra.Command, args []string) e
 		return fmt.Errorf("feature '%s' is not installed in any shell", featureName)
 	}
 
-	if err := refreshFeatureTargets(repoPath, map[string][]string{featureName: targetShells}, "Refresh shell feature: "+featureName, state.flagForce); err != nil {
+	if err := refreshFeatureTargets(cmd, repoPath, map[string][]string{featureName: targetShells}, "Refresh shell feature: "+featureName, state.flagForce); err != nil {
 		return err
+	}
+	if featureDryRun(cmd) {
+		return nil
 	}
 
 	fmt.Println()
@@ -79,7 +82,7 @@ func (state *commandState) runFeatureUpdate(cmd *cobra.Command, args []string) e
 	return nil
 }
 
-func (state *commandState) runAllFeatureUpdates(repoPath, alias string) error {
+func (state *commandState) runAllFeatureUpdates(cmd *cobra.Command, repoPath, alias string) error {
 	featureMap, err := state.updatableFeaturesByShell(repoPath)
 	if err != nil {
 		return err
@@ -89,8 +92,11 @@ func (state *commandState) runAllFeatureUpdates(repoPath, alias string) error {
 		return nil
 	}
 
-	if err := refreshFeatureTargets(repoPath, featureMap, "Refresh shell features", state.flagForce); err != nil {
+	if err := refreshFeatureTargets(cmd, repoPath, featureMap, "Refresh shell features", state.flagForce); err != nil {
 		return err
+	}
+	if featureDryRun(cmd) {
+		return nil
 	}
 
 	fmt.Println()
@@ -99,7 +105,7 @@ func (state *commandState) runAllFeatureUpdates(repoPath, alias string) error {
 }
 
 func (state *commandState) runInteractiveFeatureUpdate(cmd *cobra.Command, repoPath string) error {
-	if !interactive.ShouldPrompt(cmd, false) {
+	if !shouldPromptForFeature(cmd) {
 		return fmt.Errorf("cannot run interactive mode in non-interactive environment")
 	}
 
@@ -162,7 +168,7 @@ func (state *commandState) runInteractiveFeatureUpdate(cmd *cobra.Command, repoP
 	for _, featureName := range selectedFeatureNames {
 		selectedMap[featureName] = featureMap[featureName]
 	}
-	if err := refreshFeatureTargets(repoPath, selectedMap, "Refresh shell features (interactive)", state.flagForce); err != nil {
+	if err := refreshFeatureTargets(cmd, repoPath, selectedMap, "Refresh shell features (interactive)", state.flagForce); err != nil {
 		return err
 	}
 
@@ -248,7 +254,7 @@ func (state *commandState) shellsWithFeature(repoPath, featureName string) ([]st
 
 // All refresh modes share partial-completion semantics: validate before writing,
 // commit completed refreshes, then return the collected failures.
-func refreshFeatureTargets(repoPath string, featureMap map[string][]string, commitMessage string, force ...bool) error {
+func refreshFeatureTargets(cmd *cobra.Command, repoPath string, featureMap map[string][]string, commitMessage string, force bool) error {
 	var featureNames, shellNames []string
 	for featureName, shells := range featureMap {
 		featureNames = append(featureNames, featureName)
@@ -269,12 +275,11 @@ func refreshFeatureTargets(repoPath string, featureMap map[string][]string, comm
 		plan        *shell.FeatureConfigurationPlan
 	}
 	var targets []target
-	replace := len(force) > 0 && force[0]
 	for _, featureName := range featureNames {
 		targetShells := featureMap[featureName]
 		sort.Strings(targetShells)
 		for _, shellName := range targetShells {
-			plan, err := shell.PrepareFeatureRefresh(repoPath, shellName, featureName, replace)
+			plan, err := shell.PrepareFeatureRefresh(repoPath, shellName, featureName, force)
 			if err != nil {
 				return fmt.Errorf("prepare refresh %s in %s: %w", featureName, shellName, err)
 			}
@@ -284,6 +289,10 @@ func refreshFeatureTargets(repoPath string, featureMap map[string][]string, comm
 	updatedCount := 0
 	var failures []error
 	for _, target := range targets {
+		if featureDryRun(cmd) {
+			failures = append(failures, printPreparedFeaturePreview(cmd, repoPath, target.shell, "refresh shared "+target.name, target.plan))
+			continue
+		}
 		if !target.plan.Changed {
 			continue
 		}
@@ -294,6 +303,9 @@ func refreshFeatureTargets(repoPath string, featureMap map[string][]string, comm
 		}
 		updatedCount++
 		fileops.ColorPrintfn(fileops.Green, "  ✓ Feature file updated")
+	}
+	if featureDryRun(cmd) {
+		return errors.Join(failures...)
 	}
 	if updatedCount > 0 {
 		if err := autoCommitShellFeatureChanges(commitMessage); err != nil {

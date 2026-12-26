@@ -57,7 +57,7 @@ func checkProfileHooks(ctx context) []result {
 		return addResult(
 			results,
 			ctx,
-			errorResult("Profile hook", fmt.Sprintf("Hook missing in %s", profilePath), true),
+			errorResult("Profile hook", fmt.Sprintf("Hook missing in %s", profilePath), true).withRepair("insert hook in "+profilePath),
 			func() (string, error) {
 				initScriptPath, err := shell.GetInitScriptPath(ctx.repoPath, ctx.shellName)
 				if err != nil {
@@ -88,7 +88,7 @@ func checkProfileHooks(ctx context) []result {
 		return addResult(results, ctx, errorResult("Profile hook", matchErr.Error(), false), nil)
 	}
 	if !matches {
-		return addResult(results, ctx, errorResult("Profile hook", "Managed block points to a different init script; run apply to update it.", true), func() (string, error) {
+		return addResult(results, ctx, errorResult("Profile hook", "Managed block points to a different init script; run apply to update it.", true).withRepair("update hook in "+profilePath), func() (string, error) {
 			if err := hooks.ReplaceHook(profilePath, expected); err != nil {
 				return "", err
 			}
@@ -114,7 +114,7 @@ func checkInitScriptSyntax(ctx context) []result {
 		return addResult(
 			results,
 			ctx,
-			errorResult("Init script", fmt.Sprintf("File missing: %s", initScriptPath), true),
+			errorResult("Init script", fmt.Sprintf("File missing: %s", initScriptPath), true).withRepair("create "+initScriptPath),
 			func() (string, error) {
 				if err := shell.RegenerateInitScript(ctx.repoPath, ctx.shellName); err != nil {
 					return "", fmt.Errorf("regenerate init script: %w", err)
@@ -138,7 +138,7 @@ func checkInitScriptSyntax(ctx context) []result {
 		return addResult(
 			results,
 			ctx,
-			errorResult("Init script syntax", syntaxMessage, true),
+			errorResult("Init script syntax", syntaxMessage, true).withRepair("regenerate "+initScriptPath),
 			func() (string, error) {
 				if err := shell.RegenerateInitScript(ctx.repoPath, ctx.shellName); err != nil {
 					return "", fmt.Errorf("regenerate init script: %w", err)

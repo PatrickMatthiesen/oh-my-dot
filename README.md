@@ -208,6 +208,22 @@ In a terminal, commands with missing selections open a picker. Complete argument
 run directly. Scripts can use `--no-interactive` to require explicit inputs.
 Customized feature scripts require `--force` before configure replaces them.
 
+Use `--dry-run` with feature add, remove, enable, disable, configure, or update
+to validate your selections and preview file changes without writing files or
+staging or committing changes. Supply the feature, shells, and options needed
+for the command to run without prompts. For shared removal, use `--force` to
+include cleanup of unused shell integration in the preview.
+
+```sh
+oh-my-dot feature add git-prompt --shell bash --dry-run
+oh-my-dot feature disable git-prompt --shell bash --local --dry-run
+oh-my-dot feature remove git-prompt --shell bash --force --dry-run
+oh-my-dot feature configure oh-my-posh --shell powershell --option theme=pure --dry-run
+oh-my-dot feature update --all --dry-run
+oh-my-dot apply --dry-run  # Preview links, generated files, and profile hooks
+oh-my-dot doctor --fix --dry-run  # Preview repairs and report current health
+```
+
 ### Feature Files
 
 Features are stored in `omd-shells/<shell>/features/`:

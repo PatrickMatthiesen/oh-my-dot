@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/catalog"
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/fileops"
@@ -32,7 +33,7 @@ func checkDirectoryStructure(ctx context) []result {
 		results = addResult(
 			results,
 			ctx,
-			errorResult("Features directory", fmt.Sprintf("Directory missing: %s", featuresDir), true),
+			errorResult("Features directory", fmt.Sprintf("Directory missing: %s", featuresDir), true).withRepair("create "+featuresDir),
 			func() (string, error) {
 				if err := os.MkdirAll(featuresDir, 0755); err != nil {
 					return "", fmt.Errorf("create features directory: %w", err)
@@ -52,7 +53,7 @@ func checkDirectoryStructure(ctx context) []result {
 		results = addResult(
 			results,
 			ctx,
-			warningResult("Shared lib directory", fmt.Sprintf("Directory missing: %s (optional but recommended)", libDir), true),
+			warningResult("Shared lib directory", fmt.Sprintf("Directory missing: %s (optional but recommended)", libDir), true).withRepair("create "+libDir),
 			func() (string, error) {
 				if err := os.MkdirAll(libDir, 0755); err != nil {
 					return "", fmt.Errorf("create shared lib directory: %w", err)
@@ -69,7 +70,7 @@ func checkDirectoryStructure(ctx context) []result {
 		results = addResult(
 			results,
 			ctx,
-			warningResult("Helpers file", fmt.Sprintf("File missing: %s (optional but recommended)", helpersFile), true),
+			warningResult("Helpers file", fmt.Sprintf("File missing: %s (optional but recommended)", helpersFile), true).withRepair("create "+helpersFile),
 			func() (string, error) {
 				if err := os.MkdirAll(libDir, 0755); err != nil {
 					return "", fmt.Errorf("create shared lib directory: %w", err)
@@ -161,7 +162,7 @@ func checkFeatureFiles(ctx context) []result {
 			continue
 		}
 		featureOptions := feature.Options
-		results = addResult(results, ctx, errorResult(fmt.Sprintf("Feature file '%s'", featureName), fmt.Sprintf("File missing: %s. Restore the catalog version with saved options; custom edits require Git history or a backup.", featurePath), true), func() (string, error) {
+		results = addResult(results, ctx, errorResult(fmt.Sprintf("Feature file '%s'", featureName), fmt.Sprintf("File missing: %s. Restore the catalog version with saved options; custom edits require Git history or a backup.", featurePath), true).withRepair("create "+featurePath+" from the catalog"), func() (string, error) {
 			source, err := catalog.GetFeatureTemplate(featureName, ctx.shellName)
 			if err != nil {
 				return "", fmt.Errorf("read feature template: %w", err)
@@ -237,7 +238,7 @@ func checkLineEndings(ctx context) []result {
 	return addResult(
 		results,
 		ctx,
-		errorResult("Line endings", fmt.Sprintf("CRLF detected in %d file(s)", len(crlfFiles)), true),
+		errorResult("Line endings", fmt.Sprintf("CRLF detected in %d file(s)", len(crlfFiles)), true).withRepair("convert to LF: "+strings.Join(crlfFiles, ", ")),
 		func() (string, error) {
 			for _, path := range crlfFiles {
 				data, err := os.ReadFile(path)

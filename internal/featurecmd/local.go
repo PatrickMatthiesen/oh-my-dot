@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/catalog"
-	"github.com/PatrickMatthiesen/oh-my-dot/internal/interactive"
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/manifest"
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/shell"
 	"github.com/spf13/cobra"
@@ -65,7 +64,7 @@ func (state *commandState) localFeatureTargets(cmd *cobra.Command, args []string
 		if len(state.flagShell) > 0 || state.flagAll || len(selected) == 1 {
 			return selected, nil
 		}
-		if !interactive.ShouldPrompt(cmd, false) {
+		if !shouldPromptForFeature(cmd) {
 			return nil, usageErrorf(cmd, "private feature %q is installed in multiple shells; specify --shell or --all", name)
 		}
 		var names []string
@@ -89,7 +88,7 @@ func (state *commandState) localFeatureTargets(cmd *cobra.Command, args []string
 	if refresh && state.flagAll {
 		return eligible, nil
 	}
-	if !interactive.ShouldPrompt(cmd, false) {
+	if !shouldPromptForFeature(cmd) {
 		return nil, usageErrorf(cmd, "feature name required; specify a feature and --shell (or --all), or run in a terminal to browse private features")
 	}
 	if len(eligible) == 0 {
@@ -122,6 +121,11 @@ func (state *commandState) runLocalFeatureUpdate(cmd *cobra.Command, args []stri
 	var failures []error
 	completed := 0
 	for index, plan := range plans {
+		if featureDryRun(cmd) {
+			record := records[index]
+			failures = append(failures, printPreparedFeaturePreview(cmd, state.repoPathProvider(), record.Shell, "refresh private "+record.Name, plan))
+			continue
+		}
 		if !plan.Changed {
 			continue
 		}
@@ -130,6 +134,12 @@ func (state *commandState) runLocalFeatureUpdate(cmd *cobra.Command, args []stri
 			continue
 		}
 		completed++
+	}
+	if featureDryRun(cmd) {
+		if len(plans) == 0 {
+			fmt.Fprintln(cmd.OutOrStdout(), "No private catalog templates selected.")
+		}
+		return errors.Join(failures...)
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "Refreshed %d private template(s); no commit was created.\n", completed)
 	if completed > 0 {
@@ -154,6 +164,15 @@ func (state *commandState) runLocalFeatureRemove(cmd *cobra.Command, args []stri
 	var failures []error
 	completed := 0
 	for index, plan := range plans {
+		if featureDryRun(cmd) {
+			record := records[index]
+			intent := "remove private " + record.Name
+			if record.Origin == "shared" {
+				intent += " override and restore shared settings"
+			}
+			failures = append(failures, printPreparedFeaturePreview(cmd, state.repoPathProvider(), record.Shell, intent, plan))
+			continue
+		}
 		if !plan.Changed {
 			continue
 		}
@@ -162,6 +181,12 @@ func (state *commandState) runLocalFeatureRemove(cmd *cobra.Command, args []stri
 			continue
 		}
 		completed++
+	}
+	if featureDryRun(cmd) {
+		if len(plans) == 0 {
+			fmt.Fprintln(cmd.OutOrStdout(), "No private feature configurations selected.")
+		}
+		return errors.Join(failures...)
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "Removed %d private feature configuration(s); shared settings are unchanged and no commit was created.\n", completed)
 	if completed > 0 {
