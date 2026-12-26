@@ -171,6 +171,31 @@ Load completion features eagerly or with `defer` if you want completion to be re
 oh-my-dot feature add nvm --strategy on-command --on-command nvm,node,npm
 ```
 
+### Feature order
+
+Order matters when a feature depends on setup from another feature or when
+multiple features define the same alias, function, or prompt. The `features`
+array in each shell's shared `enabled.json` sets the order for eager features
+at startup and for deferred features at their deferred stage. On-command
+features load when triggered. When multiple features claim the same trigger,
+the first enabled on-command feature in the effective order owns it.
+
+Local overrides apply to shared features at their shared positions. Local-only
+features follow the shared entries in their `enabled.local.json` order.
+
+Use `feature move` with one `--shell` and either `--before` or `--after` to move
+a shared feature next to another shared feature. The move preserves saved
+settings and regenerates the init scripts. Open a new shell to use the new order.
+
+```sh
+oh-my-dot feature move oh-my-posh --shell powershell --after posh-git
+```
+
+Removing a shared feature deletes its entry and script. Adding it again appends
+a new entry with the settings from that add. Use `feature update` to refresh a
+catalog implementation in place, or `feature move` to restore a position after
+removing and re-adding a feature.
+
 ### Managing Features
 
 ```sh
@@ -208,7 +233,7 @@ In a terminal, commands with missing selections open a picker. Complete argument
 run directly. Scripts can use `--no-interactive` to require explicit inputs.
 Customized feature scripts require `--force` before configure replaces them.
 
-Use `--dry-run` with feature add, remove, enable, disable, configure, or update
+Use `--dry-run` with feature add, remove, move, enable, disable, configure, or update
 to validate your selections and preview file changes without writing files or
 staging or committing changes. Supply the feature, shells, and options needed
 for the command to run without prompts. For shared removal, use `--force` to
@@ -218,6 +243,7 @@ include cleanup of unused shell integration in the preview.
 oh-my-dot feature add git-prompt --shell bash --dry-run
 oh-my-dot feature disable git-prompt --shell bash --local --dry-run
 oh-my-dot feature remove git-prompt --shell bash --force --dry-run
+oh-my-dot feature move oh-my-posh --shell powershell --after posh-git --dry-run
 oh-my-dot feature configure oh-my-posh --shell powershell --option theme=pure --dry-run
 oh-my-dot feature update --all --dry-run
 oh-my-dot apply --dry-run  # Preview links, generated files, and profile hooks
@@ -464,6 +490,7 @@ remote: github.com/username/dotfiles
 - `oh-my-dot feature add [feature]` - Add a shell feature or browse in a terminal
 - `oh-my-dot feature configure [feature]` - Change saved options
 - `oh-my-dot feature remove [feature]` - Remove a shell feature
+- `oh-my-dot feature move <feature>` - Reorder a shared shell feature
 - `oh-my-dot feature update [feature]` - Refresh a catalog implementation
 - `oh-my-dot feature list` - List all features
 - `oh-my-dot feature enable <feature>` - Enable feature

@@ -68,6 +68,7 @@ func TestFeatureDryRunMatchesFileChanges(t *testing.T) {
 		{"private disable", [][]string{{"add", "git-prompt", "--shell", "bash"}}, []string{"disable", "git-prompt", "--shell", "bash", "--local"}, "Unchanged omd-shells/bash/init.sh"},
 		{"private enable", [][]string{{"add", "git-prompt", "--shell", "bash", "--disabled"}}, []string{"enable", "git-prompt", "--shell", "bash", "--local"}, "Create omd-shells/bash/init.local.sh"},
 		{"shared load no-op", [][]string{{"add", "git-prompt", "--shell", "bash"}}, []string{"enable", "git-prompt", "--shell", "bash"}, "Unchanged omd-shells/bash/enabled.json"},
+		{"shared move", [][]string{{"add", "powershell-aliases", "--shell", "powershell"}, {"add", "posh-git", "--shell", "powershell"}}, []string{"move", "posh-git", "--shell", "powershell", "--before", "powershell-aliases"}, "Update omd-shells/powershell/init.ps1"},
 		{"shared remove with scaffold", [][]string{{"add", "git-prompt", "--shell", "bash"}}, []string{"remove", "git-prompt", "--shell", "bash"}, "Update omd-shells/bash/enabled.json"},
 		{"shared remove with cleanup", [][]string{{"add", "git-prompt", "--all"}}, []string{"remove", "git-prompt", "--all", "--force"}, "Delete omd-shells/bash/enabled.json"},
 		{"shared remove preserves local files", [][]string{{"add", "git-prompt", "--shell", "bash"}, {"add", "core-aliases", "--shell", "bash", "--local"}}, []string{"remove", "git-prompt", "--shell", "bash", "--force"}, "Update omd-shells/bash/enabled.json"},

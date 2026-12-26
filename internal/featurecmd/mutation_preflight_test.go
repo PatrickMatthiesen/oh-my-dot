@@ -99,11 +99,16 @@ func TestInstalledAddValidatesConfigurationBeforeNoOp(t *testing.T) {
 }
 
 func TestFeatureMutationPreflightPreservesStagedWork(t *testing.T) {
-	for _, mutation := range []string{"add", "update", "remove", "enable", "disable"} {
+	for _, mutation := range []string{"add", "update", "remove", "move", "enable", "disable"} {
 		t.Run(mutation, func(t *testing.T) {
 			path, repo, state, command := setupFeatureMutationFixture(t)
 			if err := shell.AddFeatureToShell(path, "bash", "git-prompt", "", nil, mutation == "enable", nil); err != nil {
 				t.Fatal(err)
+			}
+			if mutation == "move" {
+				if err := shell.AddFeatureToShell(path, "bash", "core-aliases", "", nil, false, nil); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if err := autoCommitShellFeatureChanges("fixture"); err != nil {
 				t.Fatal(err)
@@ -136,6 +141,8 @@ func TestFeatureMutationPreflightPreservesStagedWork(t *testing.T) {
 				runErr = state.runFeatureUpdate(command, []string{"git-prompt"})
 			case "remove":
 				runErr = state.runFeatureRemove(command, []string{"git-prompt"})
+			case "move":
+				_, runErr = runLifecycleCommand(t, path, "move", "git-prompt", "--shell", "bash", "--after", "core-aliases")
 			case "enable":
 				runErr = state.runFeatureEnable(command, []string{"git-prompt"})
 			case "disable":

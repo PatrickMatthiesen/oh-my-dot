@@ -145,7 +145,7 @@ func (plan *FeatureConfigurationPlan) Preview() ([]FeatureFileChange, error) {
 	return preview.changes, err
 }
 
-// Preview reports the manifest and init changes for a prepared load setting.
+// Preview reports the manifest and init changes for a prepared load change.
 func (plan *FeatureLoadPlan) Preview() ([]FeatureFileChange, error) {
 	if !plan.Changed {
 		return []FeatureFileChange{{Path: plan.path, Action: "Unchanged"}}, nil
