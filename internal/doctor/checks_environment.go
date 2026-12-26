@@ -134,6 +134,12 @@ func checkInitScriptSyntax(ctx context) []result {
 		}
 	}
 	if err != nil {
+		// A shell that failed to start or was interrupted did not diagnose
+		// the script. Never overwrite it on that basis.
+		if exit, ok := err.(*exec.ExitError); !ok || !exit.Exited() {
+			message := fmt.Sprintf("Cannot run %s syntax check: %v", ctx.shellName, err)
+			return addResult(results, ctx, errorResult("Init script syntax", message, false), nil)
+		}
 		syntaxMessage := fmt.Sprintf("Syntax error: %s", strings.TrimSpace(string(output)))
 		return initRepair(results, ctx, "Init script syntax", syntaxMessage)
 	}

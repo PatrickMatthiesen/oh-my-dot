@@ -215,3 +215,29 @@ func TestInitRepairAccountsForLineEndings(t *testing.T) {
 		})
 	}
 }
+
+func TestInitRepairPreservesScriptWhenShellCannotStart(t *testing.T) {
+	repo := t.TempDir()
+	if err := shell.InitializeShellDirectory(repo, "bash"); err != nil {
+		t.Fatal(err)
+	}
+	initPath, _ := shell.GetInitScriptPath(repo, "bash")
+	const original = "echo valid\n"
+	if err := os.WriteFile(initPath, []byte(original), 0644); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "bash.exe"), []byte("invalid executable"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	for _, fix := range []bool{false, true} {
+		results := checkInitScriptSyntax(context{repoPath: repo, shellName: "bash", quiet: true, fix: fix})
+		if len(results) != 2 || results[1].status != statusError || results[1].fixable || results[1].repair != "" {
+			t.Errorf("fix=%t: expected non-fixable shell execution error, got %+v", fix, results)
+		}
+		if data, err := os.ReadFile(initPath); err != nil || string(data) != original {
+			t.Fatalf("fix=%t: script was not preserved: %v", fix, err)
+		}
+	}
+}
