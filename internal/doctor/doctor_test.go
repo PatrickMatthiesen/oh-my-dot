@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -133,6 +134,49 @@ func TestCheckLineEndingsFixesCRLF(t *testing.T) {
 		}
 		if strings.Contains(string(data), "\r") {
 			t.Fatalf("expected LF-only content in %s, got %q", path, string(data))
+		}
+	}
+}
+
+func TestInitRepairPreviewsRuntimeChanges(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip(err)
+	}
+	repo := t.TempDir()
+	dir := filepath.Join(repo, "omd-shells", "bash")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	private := filepath.Join(dir, "init.local.sh")
+	if err := os.WriteFile(private, []byte("stale"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, valid := range []bool{false, true} {
+		data := "{"
+		if valid {
+			data = `{"features":[]}`
+		}
+		if err := os.WriteFile(filepath.Join(dir, "enabled.json"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		results := checkInitScriptSyntax(context{repoPath: repo, shellName: "bash", quiet: true})
+		if len(results) != 1 {
+			t.Fatalf("unexpected diagnostics: %+v", results)
+		}
+		item := results[0]
+		if !valid {
+			if item.repair != "" || !strings.Contains(item.message, "parse") {
+				t.Errorf("invalid manifest should block regeneration: %+v", item)
+			}
+			continue
+		}
+		for _, action := range []string{"delete " + private, "create " + filepath.Join(dir, "init.sh"), "create " + filepath.Join(repo, "omd-shells", ".gitignore")} {
+			if !strings.Contains(item.repair, action) {
+				t.Errorf("missing %q in %q", action, item.repair)
+			}
+		}
+		if data, err := os.ReadFile(private); err != nil || string(data) != "stale" {
+			t.Fatalf("preview changed private init: %q, %v", data, err)
 		}
 	}
 }

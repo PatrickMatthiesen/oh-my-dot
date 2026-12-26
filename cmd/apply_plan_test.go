@@ -368,3 +368,53 @@ func TestApplyRejectsMalformedHookBeforeLinking(t *testing.T) {
 		t.Fatal("malformed profile changed")
 	}
 }
+
+func TestApplyInspectsPendingProfileLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix Bash profile")
+	}
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip(err)
+	}
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	repo := filepath.Join(home, "repo")
+	viper.Set("repo-path", repo)
+	if err := shell.InitializeShellDirectory(repo, "bash"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, "files"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "linkings.json"), []byte(`{"bashrc":"~/.bashrc"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stored := filepath.Join(repo, "files", "bashrc")
+	profile := filepath.Join(home, ".bashrc")
+	cmd := &cobra.Command{}
+	cmd.Flags().Bool("dry-run", true, "")
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	if err := os.WriteFile(stored, []byte("# >>> oh-my-dot shell >>>\nold\n# <<< oh-my-dot shell <<<\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runApply(cmd, nil); err != nil || !strings.Contains(output.String(), "hook: "+profile+" (update)") {
+		t.Errorf("stale stored hook: %s %v", output.String(), err)
+	}
+	if err := os.WriteFile(stored, []byte("# >>> oh-my-dot shell >>>\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, dry := range []string{"true", "false"} {
+		if err := cmd.Flags().Set("dry-run", dry); err != nil {
+			t.Fatal(err)
+		}
+		if err := runApply(cmd, nil); err == nil || !strings.Contains(err.Error(), "no end") {
+			t.Errorf("dry-run=%s, expected invalid hook error, got %v", dry, err)
+		}
+		if _, err := os.Lstat(profile); !os.IsNotExist(err) {
+			t.Fatalf("profile linked despite invalid hook: %v", err)
+		}
+	}
+}

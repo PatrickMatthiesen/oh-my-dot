@@ -9,6 +9,8 @@ import (
 	"github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/config"
 	"github.com/go-git/go-git/v6/plumbing/object"
+
+	internalgit "github.com/PatrickMatthiesen/oh-my-dot/internal/git"
 )
 
 func TestInspectStatusRemoteSync(t *testing.T) {
@@ -18,6 +20,9 @@ func TestInspectStatusRemoteSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(internalgit.SetMaxAncestorSearchDepthForTesting(2))
+	commitStatusFixture(t, origin, "first")
+	commitStatusFixture(t, origin, "second")
 	commitStatusFixture(t, origin, "common base")
 
 	localPath := t.TempDir()
@@ -37,6 +42,7 @@ func TestInspectStatusRemoteSync(t *testing.T) {
 	assertOrigin("ahead")
 
 	commitStatusFixture(t, origin, "origin change")
+	assertOrigin("unknown") // The advertised remote tip is not available locally yet.
 	if err := local.Fetch(&git.FetchOptions{RemoteName: "origin"}); err != nil {
 		t.Fatal(err)
 	}
@@ -48,6 +54,9 @@ func TestInspectStatusRemoteSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	commitStatusFixture(t, origin, "another origin change")
+	if err := behind.Fetch(&git.FetchOptions{RemoteName: "origin"}); err != nil {
+		t.Fatal(err)
+	}
 	if got := InspectStatus(behindPath, nil, false).Git; got != (GitStatus{Worktree: "clean", Origin: "behind"}) {
 		t.Fatalf("Git status = %+v, want clean and behind", got)
 	}

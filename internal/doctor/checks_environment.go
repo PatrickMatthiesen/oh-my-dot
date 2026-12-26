@@ -111,18 +111,7 @@ func checkInitScriptSyntax(ctx context) []result {
 	}
 
 	if _, err := os.Stat(initScriptPath); os.IsNotExist(err) {
-		return addResult(
-			results,
-			ctx,
-			errorResult("Init script", fmt.Sprintf("File missing: %s", initScriptPath), true).withRepair("create "+initScriptPath),
-			func() (string, error) {
-				if err := shell.RegenerateInitScript(ctx.repoPath, ctx.shellName); err != nil {
-					return "", fmt.Errorf("regenerate init script: %w", err)
-				}
-
-				return fmt.Sprintf("Generated %s", initScriptPath), nil
-			},
-		)
+		return initRepair(results, ctx, "Init script", "File missing: "+initScriptPath)
 	}
 
 	results = addResult(results, ctx, okResult("Init script"), nil)
@@ -135,21 +124,30 @@ func checkInitScriptSyntax(ctx context) []result {
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		syntaxMessage := fmt.Sprintf("Syntax error: %s", strings.TrimSpace(string(output)))
-		return addResult(
-			results,
-			ctx,
-			errorResult("Init script syntax", syntaxMessage, true).withRepair("regenerate "+initScriptPath),
-			func() (string, error) {
-				if err := shell.RegenerateInitScript(ctx.repoPath, ctx.shellName); err != nil {
-					return "", fmt.Errorf("regenerate init script: %w", err)
-				}
-
-				return fmt.Sprintf("Regenerated %s", initScriptPath), nil
-			},
-		)
+		return initRepair(results, ctx, "Init script syntax", syntaxMessage)
 	}
 
 	return addResult(results, ctx, okResult("Init script syntax"), nil)
+}
+
+func initRepair(results []result, ctx context, name, message string) []result {
+	files, err := shell.PreviewRuntimeScripts(ctx.repoPath, ctx.shellName)
+	if err != nil {
+		return addResult(results, ctx, errorResult(name, message+". Cannot regenerate: "+err.Error(), false), nil)
+	}
+	var actions []string
+	for _, file := range files {
+		if file.Action != "Unchanged" {
+			actions = append(actions, strings.ToLower(file.Action)+" "+file.Path)
+		}
+	}
+	item := errorResult(name, message, len(actions) > 0).withRepair(strings.Join(actions, ", "))
+	return addResult(results, ctx, item, func() (string, error) {
+		if err := shell.RegenerateInitScript(ctx.repoPath, ctx.shellName); err != nil {
+			return "", fmt.Errorf("regenerate init script: %w", err)
+		}
+		return "Regenerated " + ctx.shellName + " runtime", nil
+	})
 }
 
 func initScriptSyntaxCommand(shellName, initScriptPath string) *exec.Cmd {

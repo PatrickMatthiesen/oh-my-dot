@@ -371,7 +371,7 @@ skips the origin lookup. With `--json`, stdout contains one object with
 `git.worktree` is `clean`, `dirty`, or `unknown`. `git.origin` is `up-to-date`,
 `ahead`, `behind`, `diverged`, `no-remote`, or `unknown` when the comparison is
 unavailable. If the origin tip is absent from the local Git history, status
-reports `behind` until a fetch makes it possible to detect divergence.
+reports `unknown` until a fetch makes the comparison possible.
 `linkedFileDrift` counts missing, broken, or mismatched links and sources.
 It is `null` for unreadable registrations. A shell's `features` is `null` for
 an unreadable shared manifest. A successful report exits with zero even when

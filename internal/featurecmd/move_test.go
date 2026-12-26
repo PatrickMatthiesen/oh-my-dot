@@ -173,3 +173,33 @@ func TestFeatureMoveNoOpAndInvalid(t *testing.T) {
 		t.Fatal("ambiguous move changed repository files or Git metadata")
 	}
 }
+
+func TestFeatureMoveRestoresPrivateOrderOnFailure(t *testing.T) {
+	root, _, _, _ := setupFeatureMutationFixture(t)
+	for _, name := range []string{"first", "last"} {
+		runOrderCommand(t, root, "add", name, "--shell", "bash")
+	}
+	runOrderCommand(t, root, "add", "private", "--shell", "bash", "--local")
+	public, _ := shell.GetInitScriptPath(root, "bash")
+	local, _ := shell.GetLocalInitScriptPath(root, "bash")
+	before, err := os.ReadFile(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(public, 0444); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(public, 0644)
+	if f, err := os.OpenFile(public, os.O_WRONLY, 0); err == nil {
+		f.Close()
+		t.Skip("test process can write read-only files")
+	}
+	_, err = runLifecycleCommand(t, root, "move", "last", "--before", "first", "--shell", "bash")
+	if err == nil || !strings.Contains(err.Error(), "regenerate load settings") {
+		t.Fatalf("expected public init write failure, got %v", err)
+	}
+	requireFeatureOrder(t, root, "bash", "first", "last")
+	if after, err := os.ReadFile(local); err != nil || string(after) != string(before) {
+		t.Fatalf("private init did not return to its original order: %v", err)
+	}
+}

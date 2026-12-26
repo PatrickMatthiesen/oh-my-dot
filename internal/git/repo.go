@@ -517,16 +517,17 @@ func GetRemoteSyncState() (RemoteSyncState, error) {
 	if err != nil {
 		return "", fmt.Errorf("unable to access remote repository: %w", err)
 	}
-	return compareRemoteRefs(r, headRef, remoteRefs)
+	return compareRemoteRefs(r, headRef, remoteRefs, maxAncestorSearchDepth)
 }
 
-// CompareRemoteRefs reports the current branch's sync state using already listed remote refs.
+// CompareRemoteRefs compares the current branch with advertised refs. Unlike
+// update notifications, explicit status needs proof of ancestry in local history.
 func CompareRemoteRefs(repo *git.Repository, remoteRefs []*plumbing.Reference) (RemoteSyncState, error) {
 	headRef, err := currentSyncBranch(repo)
 	if err != nil {
 		return "", err
 	}
-	return compareRemoteRefs(repo, headRef, remoteRefs)
+	return compareRemoteRefs(repo, headRef, remoteRefs, 0)
 }
 
 func currentSyncBranch(repo *git.Repository) (*plumbing.Reference, error) {
@@ -540,7 +541,7 @@ func currentSyncBranch(repo *git.Repository) (*plumbing.Reference, error) {
 	return headRef, nil
 }
 
-func compareRemoteRefs(r *git.Repository, headRef *plumbing.Reference, remoteRefs []*plumbing.Reference) (RemoteSyncState, error) {
+func compareRemoteRefs(r *git.Repository, headRef *plumbing.Reference, remoteRefs []*plumbing.Reference, depthLimit int) (RemoteSyncState, error) {
 	remoteBranchRefName := plumbing.NewBranchReferenceName(headRef.Name().Short())
 	var remoteBranchHash plumbing.Hash
 	found := false
@@ -563,7 +564,7 @@ func compareRemoteRefs(r *git.Repository, headRef *plumbing.Reference, remoteRef
 
 	remoteCommit, err := r.CommitObject(remoteBranchHash)
 	if err != nil {
-		if errors.Is(err, plumbing.ErrObjectNotFound) {
+		if depthLimit > 0 && errors.Is(err, plumbing.ErrObjectNotFound) {
 			return RemoteSyncRemoteAhead, nil
 		}
 		return "", fmt.Errorf("failed to inspect remote commit %s: %w", remoteBranchHash.String(), err)
@@ -574,23 +575,23 @@ func compareRemoteRefs(r *git.Repository, headRef *plumbing.Reference, remoteRef
 		return "", fmt.Errorf("failed to inspect local commit %s: %w", localHash.String(), err)
 	}
 
-	remoteHasLocal, remoteDepthExceeded, err := commitContainsAncestor(remoteCommit, localHash, maxAncestorSearchDepth)
+	remoteHasLocal, remoteDepthExceeded, err := commitContainsAncestor(remoteCommit, localHash, depthLimit)
 	if err != nil {
 		return "", fmt.Errorf("failed to compare local and remote commits: %w", err)
 	}
 	if remoteHasLocal {
 		return RemoteSyncRemoteAhead, nil
 	}
-	if remoteDepthExceeded {
-		return RemoteSyncRemoteSignificantlyAhead, nil
-	}
 
-	localHasRemote, localDepthExceeded, err := commitContainsAncestor(localCommit, remoteBranchHash, maxAncestorSearchDepth)
+	localHasRemote, localDepthExceeded, err := commitContainsAncestor(localCommit, remoteBranchHash, depthLimit)
 	if err != nil {
 		return "", fmt.Errorf("failed to compare local and remote commits: %w", err)
 	}
 	if localHasRemote {
 		return RemoteSyncLocalAhead, nil
+	}
+	if remoteDepthExceeded {
+		return RemoteSyncRemoteSignificantlyAhead, nil
 	}
 	if localDepthExceeded {
 		return RemoteSyncLocalAhead, nil

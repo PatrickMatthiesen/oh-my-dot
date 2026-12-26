@@ -409,15 +409,14 @@ func (plan *FeatureLoadPlan) Apply() error {
 		return fmt.Errorf("save load settings: %w", err)
 	}
 	if err := RegenerateInitScript(plan.repoPath, plan.shellName); err != nil {
-		var restoreErr error
-		if plan.original == nil {
-			restoreErr = os.Remove(plan.path)
-		} else {
-			mode := os.FileMode(0644)
-			if plan.local {
-				mode = 0600
-			}
-			restoreErr = restoreFeatureSnapshot(plan.path, plan.original, mode)
+		mode := os.FileMode(0644)
+		if plan.local {
+			mode = 0600
+		}
+		restoreErr := restoreFeatureSnapshot(plan.path, plan.original, mode)
+		if restoreErr == nil {
+			// The private init may have been written before the public one failed.
+			restoreErr = RegenerateInitScript(plan.repoPath, plan.shellName)
 		}
 		return fmt.Errorf("regenerate load settings: %w", errors.Join(err, restoreErr))
 	}
