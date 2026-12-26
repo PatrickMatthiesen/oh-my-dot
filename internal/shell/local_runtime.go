@@ -82,10 +82,10 @@ func CheckLocalRuntimeTracking(repoPath string) error {
 // EnsureLocalRuntimeIgnored records static private-runtime exclusions without
 // modifying an existing user rule. No private name or option enters this file.
 func EnsureLocalRuntimeIgnored(repoPath string) error {
-	return ensureLocalRuntimeIgnored(repoPath, false)
+	return ensureLocalRuntimeIgnored(repoPath, nil)
 }
 
-func ensureLocalRuntimeIgnored(repoPath string, preview bool) error {
+func ensureLocalRuntimeIgnored(repoPath string, preview *featurePreview) error {
 	if err := CheckLocalRuntimeTracking(repoPath); err != nil {
 		return err
 	}
@@ -103,17 +103,19 @@ func ensureLocalRuntimeIgnored(repoPath string, preview bool) error {
 	if strings.Contains(string(data), localRuntimeIgnore) {
 		return nil
 	}
-	if preview {
+	updated := append([]byte(nil), data...)
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		updated = append(updated, '\n')
+	}
+	updated = append(updated, localRuntimeIgnore...)
+	if preview != nil {
+		preview.record(path, data, updated)
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return fmt.Errorf("create shell ignore directory: %w", err)
 	}
-	if len(data) > 0 && data[len(data)-1] != '\n' {
-		data = append(data, '\n')
-	}
-	data = append(data, localRuntimeIgnore...)
-	return writeRuntimeFile(path, data, 0644)
+	return writeRuntimeFile(path, updated, 0644)
 }
 
 func readRuntimeFile(path string) ([]byte, error) {
@@ -256,23 +258,44 @@ func strictLocalManifest(path string) (*manifest.FeatureManifest, error) {
 // ValidateRuntimeScripts checks runtime generation and ownership without writing
 // files, creating directories, changing ignore rules, or removing stale output.
 func ValidateRuntimeScripts(repoPath, shellName string) error {
-	return prepareRuntimeScripts(repoPath, shellName, true)
+	_, err := PreviewRuntimeScripts(repoPath, shellName)
+	return err
+}
+
+// PreviewRuntimeScripts validates regeneration and lists the resulting file changes.
+func PreviewRuntimeScripts(repoPath, shellName string) ([]FeatureFileChange, error) {
+	preview := &featurePreview{}
+	err := preview.runtime(repoPath, shellName, nil, false)
+	return preview.changes, err
 }
 
 func regenerateRuntimeScripts(repoPath, shellName string) error {
-	return prepareRuntimeScripts(repoPath, shellName, false)
+	base, local, err := runtimeManifests(repoPath, shellName, nil, false)
+	if err != nil {
+		return err
+	}
+	return prepareRuntimeScripts(repoPath, shellName, base, local, nil)
 }
 
-func prepareRuntimeScripts(repoPath, shellName string, preview bool) error {
-	public, err := GenerateInitScript(repoPath, shellName)
-	if err != nil {
-		return err
+func runtimeManifests(repoPath, shellName string, proposed *manifest.FeatureManifest, private bool) (base, local *manifest.FeatureManifest, err error) {
+	if proposed != nil && !private {
+		base = proposed
+	} else {
+		base, err = manifest.ParseManifest(GetManifestPath(repoPath, shellName))
+		if err != nil {
+			return nil, nil, fmt.Errorf("parse shared manifest: %w", err)
+		}
 	}
-	base, err := manifest.ParseManifest(GetManifestPath(repoPath, shellName))
-	if err != nil {
-		return err
+	if proposed != nil && private {
+		local = proposed
+	} else {
+		local, err = strictLocalManifest(GetLocalManifestPath(repoPath, shellName))
 	}
-	local, err := strictLocalManifest(GetLocalManifestPath(repoPath, shellName))
+	return base, local, err
+}
+
+func prepareRuntimeScripts(repoPath, shellName string, base, local *manifest.FeatureManifest, preview *featurePreview) error {
+	public, err := generateSharedInit(repoPath, shellName, base)
 	if err != nil {
 		return err
 	}
@@ -287,10 +310,13 @@ func prepareRuntimeScripts(repoPath, shellName string, preview bool) error {
 	if err != nil {
 		return err
 	}
-	for _, path := range []string{initPath, localInit} {
-		if _, err := readRuntimeFile(path); err != nil && !os.IsNotExist(err) {
-			return err
-		}
+	currentPublic, err := readRuntimeFile(initPath)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	currentLocal, err := readRuntimeFile(localInit)
+	if err != nil && !os.IsNotExist(err) {
+		return err
 	}
 	if local == nil || len(local.Features) == 0 {
 		statePath := filepath.Join(GetShellDirectory(repoPath, shellName), ".local", "generated.json")
@@ -301,14 +327,12 @@ func prepareRuntimeScripts(repoPath, shellName string, preview bool) error {
 		} else if !os.IsNotExist(stateErr) {
 			return stateErr
 		}
-		if _, err := readRuntimeFile(localInit); err == nil {
-			if !preview {
-				if err := os.Remove(localInit); err != nil {
-					return fmt.Errorf("remove obsolete private init: %w", err)
-				}
+		if currentLocal != nil {
+			if preview != nil {
+				preview.record(localInit, currentLocal, nil)
+			} else if err := os.Remove(localInit); err != nil {
+				return fmt.Errorf("remove obsolete private init: %w", err)
 			}
-		} else if !os.IsNotExist(err) {
-			return err
 		}
 	} else {
 		merged := manifest.MergeManifests(base, local)
@@ -320,27 +344,29 @@ func prepareRuntimeScripts(repoPath, shellName string, preview bool) error {
 		if err != nil {
 			return err
 		}
-		if !preview {
-			if err := writeRuntimeFile(localInit, []byte(effective), 0600); err != nil {
-				return err
-			}
+		if preview != nil {
+			preview.record(localInit, currentLocal, []byte(effective))
+		} else if err := writeRuntimeFile(localInit, []byte(effective), 0600); err != nil {
+			return err
 		}
 	}
-	if preview {
+	if preview != nil {
+		preview.record(initPath, currentPublic, []byte(public))
 		return nil
 	}
 	return writeRuntimeFile(initPath, []byte(public), 0644)
 }
 
-func renderLocalFeatureVariants(repoPath, shellName string, base *manifest.FeatureManifest, merged *manifest.MergedManifest, content string, preview bool) (string, error) {
+func renderLocalFeatureVariants(repoPath, shellName string, base *manifest.FeatureManifest, merged *manifest.MergedManifest, content string, preview *featurePreview) (string, error) {
 	directory := filepath.Join(GetShellDirectory(repoPath, shellName), ".local", "features")
-	if err := ensurePrivateRuntimeDirectory(directory, preview); err != nil {
+	if err := ensurePrivateRuntimeDirectory(directory, preview != nil); err != nil {
 		return "", err
 	}
 	statePath := filepath.Join(filepath.Dir(directory), "generated.json")
 	state := localGenerationState{}
-	if data, err := readRuntimeFile(statePath); err == nil {
-		if err := json.Unmarshal(data, &state); err != nil {
+	currentState, err := readRuntimeFile(statePath)
+	if err == nil {
+		if err := json.Unmarshal(currentState, &state); err != nil {
 			return "", fmt.Errorf("parse local generation state: %w", err)
 		}
 	} else if !os.IsNotExist(err) {
@@ -364,9 +390,9 @@ func renderLocalFeatureVariants(repoPath, shellName string, base *manifest.Featu
 		// when there is no rendered option variant rather than silently moving
 		// or replacing them. The staging guard recognizes this local ownership.
 		if effective.Override.IsFromLocal && len(effective.Options) == 0 {
-			if _, err := os.Lstat(path); os.IsNotExist(err) {
+			if _, err := preview.readScript(path); os.IsNotExist(err) {
 				legacy, _ := GetFeatureFilePath(repoPath, shellName, effective.Name)
-				if _, legacyErr := readRuntimeFile(legacy); legacyErr == nil {
+				if _, legacyErr := preview.readScript(legacy); legacyErr == nil {
 					continue
 				} else if !os.IsNotExist(legacyErr) {
 					return "", legacyErr
@@ -386,7 +412,7 @@ func renderLocalFeatureVariants(repoPath, shellName string, base *manifest.Featu
 			if err != nil {
 				return "", fmt.Errorf("encode local options: %w", err)
 			}
-			current, readErr := readRuntimeFile(path)
+			current, readErr := preview.readScript(path)
 			expected := generatedLocalFeature{RenderedHash: runtimeDigest([]byte(desired)), OptionsHash: runtimeDigest(optionsJSON)}
 			previous, recorded := state[effective.Name]
 			if readErr == nil && string(current) != desired {
@@ -405,10 +431,13 @@ func renderLocalFeatureVariants(repoPath, shellName string, base *manifest.Featu
 			}
 			if _, preserved := nextState[effective.Name]; !preserved {
 				pendingWrites[path] = []byte(desired)
+				if preview != nil && path != preview.scriptPath {
+					preview.record(path, current, pendingWrites[path])
+				}
 				nextState[effective.Name] = expected
 			}
 		} else {
-			if _, err := readRuntimeFile(path); err != nil {
+			if _, err := preview.readScript(path); err != nil {
 				return "", fmt.Errorf("local custom feature requires its private implementation at %s: %w", path, err)
 			}
 		}
@@ -428,7 +457,7 @@ func renderLocalFeatureVariants(repoPath, shellName string, base *manifest.Featu
 		if err != nil {
 			return "", err
 		}
-		current, readErr := readRuntimeFile(path)
+		current, readErr := preview.readScript(path)
 		if os.IsNotExist(readErr) {
 			continue
 		}
@@ -439,14 +468,24 @@ func renderLocalFeatureVariants(repoPath, shellName string, base *manifest.Featu
 			pendingRemovals = append(pendingRemovals, path)
 		}
 	}
-	if preview {
-		return content, nil
-	}
 	paths := make([]string, 0, len(pendingWrites))
 	for path := range pendingWrites {
 		paths = append(paths, path)
 	}
 	sort.Strings(paths)
+	sort.Strings(pendingRemovals)
+	data, err := json.MarshalIndent(nextState, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	data = append(data, '\n')
+	if preview != nil {
+		for _, path := range pendingRemovals {
+			preview.changes = append(preview.changes, FeatureFileChange{Path: path, Action: "Delete"})
+		}
+		preview.record(statePath, currentState, data)
+		return content, nil
+	}
 	for _, path := range paths {
 		if err := writeRuntimeFile(path, pendingWrites[path], 0600); err != nil {
 			return "", err
@@ -457,11 +496,7 @@ func renderLocalFeatureVariants(repoPath, shellName string, base *manifest.Featu
 			return "", fmt.Errorf("remove obsolete generated private feature: %w", err)
 		}
 	}
-	data, err := json.MarshalIndent(nextState, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	if err := writeRuntimeFile(statePath, append(data, '\n'), 0600); err != nil {
+	if err := writeRuntimeFile(statePath, data, 0600); err != nil {
 		return "", err
 	}
 	return content, nil

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/catalog"
@@ -219,10 +220,10 @@ func (plan *FeatureConfigurationPlan) Apply() error {
 	return nil
 }
 
-// FeatureLoadPlan is a validated enabled/disabled or loading-strategy change.
+// FeatureLoadPlan is a validated change to feature load settings or order.
 // Local changes write only the local manifest; regeneration owns private output.
 type FeatureLoadPlan struct {
-	Changed   bool
+	Changed   bool // Whether the manifest needs to change.
 	repoPath  string
 	shellName string
 	path      string
@@ -326,7 +327,61 @@ func PrepareFeatureLoadConfiguration(repoPath, shellName, featureName string, di
 	return plan, nil
 }
 
-// Apply saves the prepared load setting and regenerates the corresponding init.
+// PrepareFeatureMove places a shared feature immediately before or after a
+// shared anchor without changing any feature settings.
+func PrepareFeatureMove(repoPath, shellName, featureName, anchor string, after bool) (*FeatureLoadPlan, error) {
+	if !IsShellSupported(shellName) {
+		return nil, fmt.Errorf("unsupported shell: %s", shellName)
+	}
+	if err := manifest.ValidateFeatureName(featureName); err != nil {
+		return nil, fmt.Errorf("invalid feature name: %w", err)
+	}
+	if err := manifest.ValidateFeatureName(anchor); err != nil {
+		return nil, fmt.Errorf("invalid anchor: %w", err)
+	}
+	if featureName == anchor {
+		return nil, fmt.Errorf("cannot move feature %q relative to itself", featureName)
+	}
+	path := GetManifestPath(repoPath, shellName)
+	original, err := readRuntimeFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read shared manifest for %s: %w", shellName, err)
+	}
+	base, err := manifest.ParseManifestReader(bytes.NewReader(original))
+	if err != nil {
+		return nil, fmt.Errorf("parse shared manifest for %s: %w", shellName, err)
+	}
+	from, to := -1, -1
+	for index, feature := range base.Features {
+		switch feature.Name {
+		case featureName:
+			from = index
+		case anchor:
+			to = index
+		}
+	}
+	if from == -1 {
+		return nil, fmt.Errorf("feature %q is not in the shared manifest for %s", featureName, shellName)
+	}
+	if to == -1 {
+		return nil, fmt.Errorf("anchor %q is not in the shared manifest for %s", anchor, shellName)
+	}
+	if from < to {
+		to-- // Removing the feature shifts the anchor left.
+	}
+	if after {
+		to++
+	}
+	plan := &FeatureLoadPlan{repoPath: repoPath, shellName: shellName, path: path, original: original, updated: base, Changed: from != to}
+	if plan.Changed {
+		feature := base.Features[from]
+		base.Features = slices.Delete(base.Features, from, from+1)
+		base.Features = slices.Insert(base.Features, to, feature)
+	}
+	return plan, nil
+}
+
+// Apply saves the prepared load change and regenerates the corresponding init.
 func (plan *FeatureLoadPlan) Apply() error {
 	if !plan.Changed {
 		return nil
@@ -354,15 +409,14 @@ func (plan *FeatureLoadPlan) Apply() error {
 		return fmt.Errorf("save load settings: %w", err)
 	}
 	if err := RegenerateInitScript(plan.repoPath, plan.shellName); err != nil {
-		var restoreErr error
-		if plan.original == nil {
-			restoreErr = os.Remove(plan.path)
-		} else {
-			mode := os.FileMode(0644)
-			if plan.local {
-				mode = 0600
-			}
-			restoreErr = restoreFeatureSnapshot(plan.path, plan.original, mode)
+		mode := os.FileMode(0644)
+		if plan.local {
+			mode = 0600
+		}
+		restoreErr := restoreFeatureSnapshot(plan.path, plan.original, mode)
+		if restoreErr == nil {
+			// The private init may have been written before the public one failed.
+			restoreErr = RegenerateInitScript(plan.repoPath, plan.shellName)
 		}
 		return fmt.Errorf("regenerate load settings: %w", errors.Join(err, restoreErr))
 	}

@@ -171,6 +171,31 @@ Load completion features eagerly or with `defer` if you want completion to be re
 oh-my-dot feature add nvm --strategy on-command --on-command nvm,node,npm
 ```
 
+### Feature order
+
+Order matters when a feature depends on setup from another feature or when
+multiple features define the same alias, function, or prompt. The `features`
+array in each shell's shared `enabled.json` sets the order for eager features
+at startup and for deferred features at their deferred stage. On-command
+features load when triggered. When multiple features claim the same trigger,
+the first enabled on-command feature in the effective order owns it.
+
+Local overrides apply to shared features at their shared positions. Local-only
+features follow the shared entries in their `enabled.local.json` order.
+
+Use `feature move` with one `--shell` and either `--before` or `--after` to move
+a shared feature next to another shared feature. The move preserves saved
+settings and regenerates the init scripts. Open a new shell to use the new order.
+
+```sh
+oh-my-dot feature move oh-my-posh --shell powershell --after posh-git
+```
+
+Removing a shared feature deletes its entry and script. Adding it again appends
+a new entry with the settings from that add. Use `feature update` to refresh a
+catalog implementation in place, or `feature move` to restore a position after
+removing and re-adding a feature.
+
 ### Managing Features
 
 ```sh
@@ -207,6 +232,23 @@ oh-my-dot feature remove oh-my-posh --shell powershell --local
 In a terminal, commands with missing selections open a picker. Complete arguments
 run directly. Scripts can use `--no-interactive` to require explicit inputs.
 Customized feature scripts require `--force` before configure replaces them.
+
+Use `--dry-run` with feature add, remove, move, enable, disable, configure, or update
+to validate your selections and preview file changes without writing files or
+staging or committing changes. Supply the feature, shells, and options needed
+for the command to run without prompts. For shared removal, use `--force` to
+include cleanup of unused shell integration in the preview.
+
+```sh
+oh-my-dot feature add git-prompt --shell bash --dry-run
+oh-my-dot feature disable git-prompt --shell bash --local --dry-run
+oh-my-dot feature remove git-prompt --shell bash --force --dry-run
+oh-my-dot feature move oh-my-posh --shell powershell --after posh-git --dry-run
+oh-my-dot feature configure oh-my-posh --shell powershell --option theme=pure --dry-run
+oh-my-dot feature update --all --dry-run
+oh-my-dot apply --dry-run  # Preview links, generated files, and profile hooks
+oh-my-dot doctor --fix --dry-run  # Preview repairs and report current health
+```
 
 ### Feature Files
 
@@ -292,7 +334,6 @@ accepts reachable empty remotes; unreachable remotes still fail.
 Normal init asks for a URL once. Leave it blank for a local repository.
 Use `oh-my-dot config set remote-url <url>` later to update both origin and
 the saved setting. Use `oh-my-dot config set remote-url ""` to remove origin.
-`status` is an alias for `doctor`.
 
 The doctor checks:
 
@@ -310,6 +351,31 @@ error with instructions for setting your name and email; `doctor --fix` does not
 choose an identity for you. Missing or inaccessible remotes produce warnings in
 doctor. Local `add` and `remove` operations do not contact the remote. Remote read
 access does not guarantee push permission.
+
+### Repository status
+
+`oh-my-dot status` summarizes the repository path, Git worktree, sync with
+origin, linked files with drift, doctor warning and error counts, and effective
+enabled and disabled feature counts by shell. A local repository without an
+origin is normal. Use `doctor` for individual checks and repair instructions.
+
+```sh
+oh-my-dot status
+oh-my-dot status --shell bash --offline
+oh-my-dot status --json
+```
+
+`--shell` limits the shell feature counts and shell diagnostics. `--offline`
+skips the origin lookup. With `--json`, stdout contains one object with
+`schemaVersion: 1`, `repoPath`, `git`, `linkedFileDrift`, `doctor`, and `shells`.
+`git.worktree` is `clean`, `dirty`, or `unknown`. `git.origin` is `up-to-date`,
+`ahead`, `behind`, `diverged`, `no-remote`, or `unknown` when the comparison is
+unavailable. If the origin tip is absent from the local Git history, status
+reports `unknown` until a fetch makes the comparison possible.
+`linkedFileDrift` counts missing, broken, or mismatched links and sources.
+It is `null` for unreadable registrations. A shell's `features` is `null` for
+an unreadable shared manifest. A successful report exits with zero even when
+diagnostics find errors. Use `doctor` for a failing health check.
 
 ### PowerShell Support
 
@@ -424,6 +490,7 @@ remote: github.com/username/dotfiles
 - `oh-my-dot feature add [feature]` - Add a shell feature or browse in a terminal
 - `oh-my-dot feature configure [feature]` - Change saved options
 - `oh-my-dot feature remove [feature]` - Remove a shell feature
+- `oh-my-dot feature move <feature>` - Reorder a shared shell feature
 - `oh-my-dot feature update [feature]` - Refresh a catalog implementation
 - `oh-my-dot feature list` - List all features
 - `oh-my-dot feature enable <feature>` - Enable feature

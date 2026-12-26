@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/PatrickMatthiesen/oh-my-dot/internal/shell"
 )
 
 func TestCountResults(t *testing.T) {
@@ -66,7 +68,8 @@ func TestInitScriptSyntaxCommand(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := initScriptSyntaxCommand(tt.shellName, "init-script")
+			executable := filepath.Join(t.TempDir(), "selected-shell.exe")
+			got := initScriptSyntaxCommand(tt.shellName, executable, "init-script")
 			if tt.wantNil {
 				if got != nil {
 					t.Fatalf("initScriptSyntaxCommand(%q) = %v, want nil", tt.shellName, got)
@@ -74,8 +77,8 @@ func TestInitScriptSyntaxCommand(t *testing.T) {
 				return
 			}
 
-			if got == nil {
-				t.Fatalf("initScriptSyntaxCommand(%q) = nil, want command", tt.shellName)
+			if got == nil || got.Path != executable {
+				t.Fatalf("initScriptSyntaxCommand(%q) = %v, want %s", tt.shellName, got, executable)
 			}
 		})
 	}
@@ -133,6 +136,108 @@ func TestCheckLineEndingsFixesCRLF(t *testing.T) {
 		}
 		if strings.Contains(string(data), "\r") {
 			t.Fatalf("expected LF-only content in %s, got %q", path, string(data))
+		}
+	}
+}
+
+func TestInitRepairPreviewsRuntimeChanges(t *testing.T) {
+	if !shell.IsShellExecutableAvailable("bash") {
+		t.Skip("bash unavailable")
+	}
+	repo := t.TempDir()
+	dir := filepath.Join(repo, "omd-shells", "bash")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	private := filepath.Join(dir, "init.local.sh")
+	if err := os.WriteFile(private, []byte("stale"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, valid := range []bool{false, true} {
+		data := "{"
+		if valid {
+			data = `{"features":[]}`
+		}
+		if err := os.WriteFile(filepath.Join(dir, "enabled.json"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		results := checkInitScriptSyntax(context{repoPath: repo, shellName: "bash", quiet: true})
+		if len(results) != 1 {
+			t.Fatalf("unexpected diagnostics: %+v", results)
+		}
+		item := results[0]
+		if !valid {
+			if item.repair != "" || !strings.Contains(item.message, "parse") {
+				t.Errorf("invalid manifest should block regeneration: %+v", item)
+			}
+			continue
+		}
+		for _, action := range []string{"delete " + private, "create " + filepath.Join(dir, "init.sh"), "create " + filepath.Join(repo, "omd-shells", ".gitignore")} {
+			if !strings.Contains(item.repair, action) {
+				t.Errorf("missing %q in %q", action, item.repair)
+			}
+		}
+		if data, err := os.ReadFile(private); err != nil || string(data) != "stale" {
+			t.Fatalf("preview changed private init: %q, %v", data, err)
+		}
+	}
+}
+
+func TestInitRepairAccountsForLineEndings(t *testing.T) {
+	if !shell.IsShellExecutableAvailable("bash") {
+		t.Skip("bash unavailable")
+	}
+	repo := t.TempDir()
+	if err := shell.InitializeShellDirectory(repo, "bash"); err != nil {
+		t.Fatal(err)
+	}
+	initPath, _ := shell.GetInitScriptPath(repo, "bash")
+	for _, tc := range []struct {
+		name, script string
+		regenerate   bool
+	}{
+		{"line endings alone", "if true; then\r\n  :\r\nfi\r\n", false},
+		{"invalid after normalization", "if true; then\r\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(initPath, []byte(tc.script), 0644); err != nil {
+				t.Fatal(err)
+			}
+			ctx := context{repoPath: repo, shellName: "bash", quiet: true}
+			results := checkInitScriptSyntax(ctx)
+			if len(results) != 2 || (results[1].repair != "") != tc.regenerate {
+				t.Fatalf("unexpected init repairs: %+v", results)
+			}
+			data, err := os.ReadFile(initPath)
+			if err != nil || string(data) != tc.script {
+				t.Fatalf("preview changed script: %q, %v", data, err)
+			}
+		})
+	}
+}
+
+func TestInitRepairPreservesScriptWhenShellCannotStart(t *testing.T) {
+	repo := t.TempDir()
+	if err := shell.InitializeShellDirectory(repo, "bash"); err != nil {
+		t.Fatal(err)
+	}
+	initPath, _ := shell.GetInitScriptPath(repo, "bash")
+	const original = "echo valid\n"
+	if err := os.WriteFile(initPath, []byte(original), 0644); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "bash.exe"), []byte("invalid executable"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	for _, fix := range []bool{false, true} {
+		results := checkInitScriptSyntax(context{repoPath: repo, shellName: "bash", quiet: true, fix: fix})
+		if len(results) != 2 || results[1].status != statusError || results[1].fixable || results[1].repair != "" {
+			t.Errorf("fix=%t: expected non-fixable shell execution error, got %+v", fix, results)
+		}
+		if data, err := os.ReadFile(initPath); err != nil || string(data) != original {
+			t.Fatalf("fix=%t: script was not preserved: %v", fix, err)
 		}
 	}
 }

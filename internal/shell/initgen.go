@@ -25,6 +25,10 @@ func GenerateInitScript(repoPath, shellName string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("parse shared manifest: %w", err)
 	}
+	return generateSharedInit(repoPath, shellName, base)
+}
+
+func generateSharedInit(repoPath, shellName string, base *manifest.FeatureManifest) (string, error) {
 	content, err := generateManifestInit(repoPath, shellName, manifest.MergeManifests(base, nil))
 	if err != nil {
 		return "", err

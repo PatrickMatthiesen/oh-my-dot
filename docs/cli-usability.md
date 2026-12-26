@@ -120,6 +120,12 @@ operations create no commit. Local option values equal to the shared value
 inherit that value; a local enable/disable explicitly pins its state. Tool
 `update` updates the executable, while `feature update` refreshes templates.
 
+Run `oh-my-dot doctor --fix --dry-run` to preview directory creation, file
+repairs, and profile hook changes. Add `--offline` to skip remote access.
+The preview reports the current health and returns a nonzero exit code for
+unresolved errors. With `--json`, each proposed action appears in the
+corresponding check's `repair` field.
+
 Inspect without parsing colorized prose:
 
 ```sh

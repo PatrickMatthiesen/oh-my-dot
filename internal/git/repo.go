@@ -499,25 +499,49 @@ func GetRemoteSyncState() (RemoteSyncState, error) {
 		return "", fmt.Errorf("failed to open repository: %w", err)
 	}
 
-	headRef, err := r.Head()
+	defer r.Close()
+	headRef, err := currentSyncBranch(r)
 	if err != nil {
-		return "", fmt.Errorf("failed to get current branch: %w", err)
-	}
-
-	if !headRef.Name().IsBranch() {
-		return "", fmt.Errorf("cannot check updates from detached HEAD")
+		return "", err
 	}
 
 	remote, err := r.Remote("origin")
 	if err != nil {
 		return "", fmt.Errorf("no remote 'origin' configured: %w", err)
 	}
+	if len(remote.Config().URLs) == 0 {
+		return "", fmt.Errorf("remote 'origin' has no URL configured")
+	}
 
 	remoteRefs, err := ListRemote(repoPath, remote.Config().URLs[0], 15)
 	if err != nil {
 		return "", fmt.Errorf("unable to access remote repository: %w", err)
 	}
+	return compareRemoteRefs(r, headRef, remoteRefs, maxAncestorSearchDepth)
+}
 
+// CompareRemoteRefs compares the current branch with advertised refs. Unlike
+// update notifications, explicit status needs proof of ancestry in local history.
+func CompareRemoteRefs(repo *git.Repository, remoteRefs []*plumbing.Reference) (RemoteSyncState, error) {
+	headRef, err := currentSyncBranch(repo)
+	if err != nil {
+		return "", err
+	}
+	return compareRemoteRefs(repo, headRef, remoteRefs, 0)
+}
+
+func currentSyncBranch(repo *git.Repository) (*plumbing.Reference, error) {
+	headRef, err := repo.Head()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get current branch: %w", err)
+	}
+	if !headRef.Name().IsBranch() {
+		return nil, fmt.Errorf("cannot check updates from detached HEAD")
+	}
+	return headRef, nil
+}
+
+func compareRemoteRefs(r *git.Repository, headRef *plumbing.Reference, remoteRefs []*plumbing.Reference, depthLimit int) (RemoteSyncState, error) {
 	remoteBranchRefName := plumbing.NewBranchReferenceName(headRef.Name().Short())
 	var remoteBranchHash plumbing.Hash
 	found := false
@@ -540,7 +564,7 @@ func GetRemoteSyncState() (RemoteSyncState, error) {
 
 	remoteCommit, err := r.CommitObject(remoteBranchHash)
 	if err != nil {
-		if errors.Is(err, plumbing.ErrObjectNotFound) {
+		if depthLimit > 0 && errors.Is(err, plumbing.ErrObjectNotFound) {
 			return RemoteSyncRemoteAhead, nil
 		}
 		return "", fmt.Errorf("failed to inspect remote commit %s: %w", remoteBranchHash.String(), err)
@@ -551,23 +575,21 @@ func GetRemoteSyncState() (RemoteSyncState, error) {
 		return "", fmt.Errorf("failed to inspect local commit %s: %w", localHash.String(), err)
 	}
 
-	remoteHasLocal, remoteDepthExceeded, err := commitContainsAncestor(remoteCommit, localHash, maxAncestorSearchDepth)
-	if err != nil {
-		return "", fmt.Errorf("failed to compare local and remote commits: %w", err)
-	}
+	remoteHasLocal, remoteDepthExceeded, remoteErr := commitContainsAncestor(remoteCommit, localHash, depthLimit)
 	if remoteHasLocal {
 		return RemoteSyncRemoteAhead, nil
 	}
-	if remoteDepthExceeded {
-		return RemoteSyncRemoteSignificantlyAhead, nil
-	}
 
-	localHasRemote, localDepthExceeded, err := commitContainsAncestor(localCommit, remoteBranchHash, maxAncestorSearchDepth)
-	if err != nil {
-		return "", fmt.Errorf("failed to compare local and remote commits: %w", err)
-	}
+	// A shallow boundary can interrupt one walk while the other still proves ancestry.
+	localHasRemote, localDepthExceeded, localErr := commitContainsAncestor(localCommit, remoteBranchHash, depthLimit)
 	if localHasRemote {
 		return RemoteSyncLocalAhead, nil
+	}
+	if err := errors.Join(remoteErr, localErr); err != nil {
+		return "", fmt.Errorf("failed to compare local and remote commits: %w", err)
+	}
+	if remoteDepthExceeded {
+		return RemoteSyncRemoteSignificantlyAhead, nil
 	}
 	if localDepthExceeded {
 		return RemoteSyncLocalAhead, nil

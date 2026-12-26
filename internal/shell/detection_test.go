@@ -469,7 +469,7 @@ func TestIsShellExecutableAvailableSkipsWSLBashLauncherOnWindows(t *testing.T) {
 			return "", errors.New("not found")
 		}
 	}
-	if got, err := resolveUnixProfileExecutable("bash"); err != nil || got != want {
+	if got, err := ResolveShellExecutable("bash"); err != nil || got != want {
 		t.Fatalf("resolve Bash past the WSL launcher = %q, %v, want %q", got, err, want)
 	}
 }

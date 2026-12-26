@@ -27,6 +27,7 @@ type result struct {
 	name    string
 	status  string
 	message string
+	repair  string
 	fixable bool
 }
 
@@ -50,6 +51,11 @@ func errorResult(name, message string, fixable bool) result {
 	return result{name: name, status: statusError, message: message, fixable: fixable}
 }
 
+func (item result) withRepair(action string) result {
+	item.repair = action
+	return item
+}
+
 func addResult(results []result, ctx context, item result, applyFix fixer) []result {
 	item.shell = ctx.shellName
 	if !ctx.quiet {
@@ -68,6 +74,7 @@ func addResult(results []result, ctx context, item result, applyFix fixer) []res
 			}
 			item.status = statusOK
 			item.message = ""
+			item.repair = ""
 		}
 	}
 

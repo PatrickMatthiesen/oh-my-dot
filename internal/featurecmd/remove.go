@@ -23,7 +23,7 @@ func (state *commandState) runFeatureRemove(cmd *cobra.Command, args []string) e
 	if state.flagLocal {
 		return state.runLocalFeatureRemove(cmd, args)
 	}
-	if state.flagInteractive || (len(args) == 0 && !state.flagAll && interactive.ShouldPrompt(cmd, false)) {
+	if state.flagInteractive || (len(args) == 0 && !state.flagAll && shouldPromptForFeature(cmd)) {
 		return state.runInteractiveFeatureRemove(cmd, repoPath)
 	}
 
@@ -45,7 +45,7 @@ func (state *commandState) runFeatureRemove(cmd *cobra.Command, args []string) e
 			targetShells = state.flagShell
 		}
 	} else {
-		if !interactive.ShouldPrompt(cmd, false) {
+		if !shouldPromptForFeature(cmd) {
 			return usageErrorf(cmd, "cannot prompt in non-interactive mode\nPlease specify shell(s) with --shell flag or use --all")
 		}
 
@@ -96,6 +96,15 @@ func (state *commandState) runFeatureRemove(cmd *cobra.Command, args []string) e
 	removedCount := 0
 	var failures []error
 	for _, shellName := range targetShells {
+		if featureDryRun(cmd) {
+			changes, err := shell.PreviewSharedFeatureRemoval(repoPath, shellName, featureName, state.flagForce)
+			if err != nil {
+				failures = append(failures, fmt.Errorf("remove feature from %s: %w", shellName, err))
+				continue
+			}
+			printFeaturePreview(cmd, repoPath, shellName, "remove "+featureName+" from the shared manifest", changes)
+			continue
+		}
 		fileops.ColorPrintfn(fileops.Cyan, "Removing %s from %s...", featureName, shellName)
 		if err := shell.RemoveFeatureFromShell(repoPath, shellName, featureName); err != nil {
 			failures = append(failures, fmt.Errorf("remove feature from %s: %w", shellName, err))
@@ -112,7 +121,7 @@ func (state *commandState) runFeatureRemove(cmd *cobra.Command, args []string) e
 			continue
 		}
 		shouldCleanup := state.flagForce
-		if !shouldCleanup && interactive.ShouldPrompt(cmd, false) {
+		if !shouldCleanup && shouldPromptForFeature(cmd) {
 			shouldCleanup, err = interactive.Confirm(fmt.Sprintf("Remove unused %s shell integration? Local-only and custom files are preserved.", shellName), true)
 			if err != nil {
 				failures = append(failures, fmt.Errorf("confirm cleanup for %s: %w", shellName, err))
@@ -129,6 +138,12 @@ func (state *commandState) runFeatureRemove(cmd *cobra.Command, args []string) e
 			}
 			fileops.ColorPrintfn(fileops.Green, "  ✓ Removed unused %s shell integration", shellName)
 		}
+	}
+	if featureDryRun(cmd) {
+		if len(targetShells) == 0 {
+			fmt.Fprintln(cmd.OutOrStdout(), "No shell installations selected.")
+		}
+		return errors.Join(failures...)
 	}
 	if removedCount > 0 {
 		if err := autoCommitShellFeatureChanges("Remove shell feature: " + featureName); err != nil {
@@ -148,7 +163,7 @@ func (state *commandState) runFeatureRemove(cmd *cobra.Command, args []string) e
 func (state *commandState) runInteractiveFeatureRemove(cmd *cobra.Command, repoPath string) error {
 	alias := state.aliasProvider()
 
-	if !interactive.ShouldPrompt(cmd, false) {
+	if !shouldPromptForFeature(cmd) {
 		return fmt.Errorf("cannot run interactive mode in non-interactive environment")
 	}
 

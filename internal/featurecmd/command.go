@@ -28,7 +28,7 @@ func NewCommand(aliasProvider, repoPathProvider func() string) *cobra.Command {
 	featureCmd := &cobra.Command{
 		Use:     "feature",
 		Short:   "Manage shell features",
-		Long:    `Add, remove, enable, disable, and list shell features`,
+		Long:    `Add, remove, move, enable, disable, and list shell features`,
 		GroupID: "dotfiles",
 	}
 
@@ -51,7 +51,7 @@ Examples:
   oh-my-dot feature add kubectl-completion --shell bash
   oh-my-dot feature add core-aliases --all`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: silenceUsageOnRun(state.runFeatureAdd),
+		RunE: state.runFeatureAdd,
 	}
 
 	featureUpdateCmd := &cobra.Command{
@@ -77,7 +77,7 @@ Examples:
   oh-my-dot feature update --all --shell powershell
   oh-my-dot feature update --local --all`,
 		Args: state.validateFeatureUpdateArgs,
-		RunE: silenceUsageOnRun(state.runFeatureUpdate),
+		RunE: state.runFeatureUpdate,
 	}
 
 	featureRemoveCmd := &cobra.Command{
@@ -99,8 +99,22 @@ Examples:
   oh-my-dot feature remove kubectl-completion --shell bash
   oh-my-dot feature remove core-aliases --all`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: silenceUsageOnRun(state.runFeatureRemove),
+		RunE: state.runFeatureRemove,
 	}
+
+	var moveShells, moveBefore, moveAfter []string
+	featureMoveCmd := &cobra.Command{
+		Use:     "move FEATURE --shell SHELL (--before FEATURE | --after FEATURE)",
+		Short:   "Move a feature in a shared shell manifest",
+		Example: "  oh-my-dot feature move oh-my-posh --shell powershell --after posh-git",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return state.runFeatureMove(cmd, args[0], moveShells, moveBefore, moveAfter)
+		},
+	}
+	featureMoveCmd.Flags().StringArrayVar(&moveShells, "shell", nil, "Select one shell")
+	featureMoveCmd.Flags().StringArrayVar(&moveBefore, "before", nil, "Move immediately before this shared feature")
+	featureMoveCmd.Flags().StringArrayVar(&moveAfter, "after", nil, "Move immediately after this shared feature")
 
 	featureListCmd := &cobra.Command{
 		Use:   "list",
@@ -123,7 +137,7 @@ Examples:
   oh-my-dot feature enable git-prompt
   oh-my-dot feature enable kubectl-completion --shell bash`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: silenceUsageOnRun(state.runFeatureEnable),
+		RunE: state.runFeatureEnable,
 	}
 
 	featureDisableCmd := &cobra.Command{
@@ -136,7 +150,7 @@ Examples:
   oh-my-dot feature disable git-prompt
   oh-my-dot feature disable kubectl-completion --shell bash`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: silenceUsageOnRun(state.runFeatureDisable),
+		RunE: state.runFeatureDisable,
 	}
 
 	featureInfoCmd := &cobra.Command{
@@ -166,7 +180,7 @@ Examples:
   oh-my-dot feature configure
   oh-my-dot feature configure oh-my-posh --shell powershell --option theme=pure
   oh-my-dot feature configure oh-my-posh --shell bash --reset-option config_file`,
-		Args: cobra.MaximumNArgs(1), RunE: silenceUsageOnRun(state.runFeatureConfigure),
+		Args: cobra.MaximumNArgs(1), RunE: state.runFeatureConfigure,
 	}
 	featureConfigureCmd.Flags().StringSliceVar(&state.flagShell, "shell", nil, "Configure specific installed shells")
 	featureConfigureCmd.Flags().StringSliceVar(&state.flagOption, "option", nil, "Change an option (key=value); repeatable")
@@ -179,7 +193,7 @@ Examples:
 	featureEnableCmd.Flags().BoolVar(&state.flagAll, "all", false, "Enable in every shell where installed")
 	featureEnableCmd.Flags().BoolVar(&state.flagLocal, "local", false, "Set a device-local load override without committing")
 	featureDisableCmd.Flags().BoolVar(&state.flagLocal, "local", false, "Set a device-local load override without committing")
-	featureCmd.AddCommand(featureConfigureCmd, featureAddCmd, featureUpdateCmd, featureRemoveCmd, featureListCmd, featureEnableCmd, featureDisableCmd, featureInfoCmd)
+	featureCmd.AddCommand(featureConfigureCmd, featureAddCmd, featureUpdateCmd, featureRemoveCmd, featureMoveCmd, featureListCmd, featureEnableCmd, featureDisableCmd, featureInfoCmd)
 
 	featureAddCmd.Flags().BoolVar(&state.flagLocal, "local", false, "Install this device only; private configuration and scripts are not committed")
 	featureAddCmd.Flags().BoolVarP(&state.flagInteractive, "interactive", "i", false, "Browse and select features from catalog")
@@ -210,6 +224,11 @@ Examples:
 
 	featureDisableCmd.Flags().StringSliceVar(&state.flagShell, "shell", nil, "Target specific shell(s)")
 	featureDisableCmd.Flags().BoolVar(&state.flagAll, "all", false, "Disable in all shells")
+
+	for _, cmd := range []*cobra.Command{featureAddCmd, featureRemoveCmd, featureMoveCmd, featureEnableCmd, featureDisableCmd, featureConfigureCmd, featureUpdateCmd} {
+		cmd.Flags().Bool("dry-run", false, "Preview feature changes without writing files")
+		cmd.RunE = silenceUsageOnRun(state.featurePreviewRun(cmd.RunE))
+	}
 
 	return featureCmd
 }

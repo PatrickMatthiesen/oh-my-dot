@@ -52,6 +52,10 @@ func IsUnmodifiedShellScaffold(repoPath, relative string) bool {
 // implementation or creating a commit. New shells get only ordinary public
 // scaffolding; the declaration and implementation stay in ignored private files.
 func AddLocalFeatureToShell(repoPath, shellName, featureName, strategy string, triggers []string, disabled bool, values map[string]any) error {
+	return addLocalFeatureToShell(repoPath, shellName, featureName, strategy, triggers, disabled, values, nil)
+}
+
+func addLocalFeatureToShell(repoPath, shellName, featureName, strategy string, triggers []string, disabled bool, values map[string]any, preview *featurePreview) error {
 	if !IsShellSupported(shellName) {
 		return fmt.Errorf("unsupported shell: %s", shellName)
 	}
@@ -87,17 +91,13 @@ func AddLocalFeatureToShell(repoPath, shellName, featureName, strategy string, t
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("inspect private implementation: %w", err)
 	}
-	if err := EnsureLocalRuntimeIgnored(repoPath); err != nil {
-		return err
-	}
-	if !ShellDirectoryExists(repoPath, shellName) {
-		if err := InitializeShellDirectory(repoPath, shellName); err != nil {
+	initialize := !ShellDirectoryExists(repoPath, shellName)
+	base := &manifest.FeatureManifest{Features: []manifest.FeatureConfig{}}
+	if !initialize {
+		base, err = manifest.ParseManifest(GetManifestPath(repoPath, shellName))
+		if err != nil {
 			return err
 		}
-	}
-	base, err := manifest.ParseManifest(GetManifestPath(repoPath, shellName))
-	if err != nil {
-		return err
 	}
 	if _, err := base.GetFeature(featureName); err == nil {
 		return fmt.Errorf("feature %q is already shared; use feature configure --local to add a private override", featureName)
@@ -124,14 +124,26 @@ func AddLocalFeatureToShell(repoPath, shellName, featureName, strategy string, t
 	if err := local.AddFeature(config); err != nil {
 		return err
 	}
-	content := generateFeatureTemplate(shellName, featureName, metadata, values)
-	if inCatalog && catalog.HasFeatureTemplate(featureName, shellName) {
-		template, err := catalog.GetFeatureTemplate(featureName, shellName)
-		if err != nil {
+	content, err := renderFeatureAddition(shellName, featureName, metadata, values)
+	if err != nil {
+		return err
+	}
+	if preview != nil {
+		if err := preview.featureAddition(repoPath, shellName, initialize, localPath, privatePath, local, []byte(content)); err != nil {
 			return err
 		}
-		content, err = catalog.RenderFeatureTemplate(template, featureName, shellName, values)
-		if err != nil {
+		if initialize {
+			if err := preview.recordManifest(GetManifestPath(repoPath, shellName), nil, base); err != nil {
+				return err
+			}
+		}
+		return prepareRuntimeScripts(repoPath, shellName, base, local, preview)
+	}
+	if err := EnsureLocalRuntimeIgnored(repoPath); err != nil {
+		return err
+	}
+	if initialize {
+		if err := InitializeShellDirectory(repoPath, shellName); err != nil {
 			return err
 		}
 	}

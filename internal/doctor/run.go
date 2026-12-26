@@ -60,6 +60,7 @@ type CheckResult struct {
 	Status  string `json:"status"`
 	Message string `json:"message,omitempty"`
 	Fixable bool   `json:"fixable"`
+	Repair  string `json:"repair,omitempty"` // Proposed action for an unresolved, fixable check.
 }
 
 // Report is the versioned, machine-readable result of a doctor invocation.
@@ -75,7 +76,7 @@ func Inspect(repoPath string, shells []string, fix, offline bool) (Report, error
 	results := runChecksWithOptions(repoPath, shells, fix, true, offline)
 	report := Report{SchemaVersion: 1, Checks: make([]CheckResult, 0, len(results))}
 	for _, item := range results {
-		report.Checks = append(report.Checks, CheckResult{Shell: item.shell, Name: item.name, Status: item.status, Message: item.message, Fixable: item.fixable})
+		report.Checks = append(report.Checks, CheckResult{Shell: item.shell, Name: item.name, Status: item.status, Message: item.message, Fixable: item.fixable, Repair: item.repair})
 		if item.status == statusError {
 			report.Errors++
 		}
