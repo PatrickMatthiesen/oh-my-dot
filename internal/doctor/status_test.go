@@ -108,3 +108,25 @@ func commitStatusFixture(t *testing.T, repo *git.Repository, message string) {
 		t.Fatal(err)
 	}
 }
+
+func TestInspectStatusShallowLocalAhead(t *testing.T) {
+	isolateGitConfig(t)
+	originPath := t.TempDir()
+	origin, err := git.PlainInit(originPath, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer origin.Close()
+	commitStatusFixture(t, origin, "outside shallow history")
+	commitStatusFixture(t, origin, "shallow boundary")
+	path := t.TempDir()
+	local, err := git.PlainClone(path, &git.CloneOptions{URL: originPath, Depth: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer local.Close()
+	commitStatusFixture(t, local, "local change")
+	if got := InspectStatus(path, nil, false).Git.Origin; got != "ahead" {
+		t.Fatalf("shallow clone is %q, want ahead", got)
+	}
+}

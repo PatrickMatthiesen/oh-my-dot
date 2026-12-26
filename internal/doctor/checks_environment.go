@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/PatrickMatthiesen/oh-my-dot/internal/fileops"
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/hooks"
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/manifest"
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/shell"
@@ -122,6 +123,15 @@ func checkInitScriptSyntax(ctx context) []result {
 	}
 
 	output, err := cmd.CombinedOutput()
+	if err != nil && !ctx.fix {
+		// Doctor fixes line endings before checking syntax. Preview that same
+		// input without replacing a valid script just because it contains CRLF.
+		if data, readErr := os.ReadFile(initScriptPath); readErr == nil && strings.Contains(string(data), "\r") {
+			normalized := exec.Command(cmd.Path, "-n")
+			normalized.Stdin = strings.NewReader(fileops.NormalizeLineEndings(string(data)))
+			output, err = normalized.CombinedOutput()
+		}
+	}
 	if err != nil {
 		syntaxMessage := fmt.Sprintf("Syntax error: %s", strings.TrimSpace(string(output)))
 		return initRepair(results, ctx, "Init script syntax", syntaxMessage)

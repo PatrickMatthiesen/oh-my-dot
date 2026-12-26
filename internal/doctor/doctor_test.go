@@ -2,10 +2,11 @@ package doctor
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/PatrickMatthiesen/oh-my-dot/internal/shell"
 )
 
 func TestCountResults(t *testing.T) {
@@ -139,8 +140,8 @@ func TestCheckLineEndingsFixesCRLF(t *testing.T) {
 }
 
 func TestInitRepairPreviewsRuntimeChanges(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip(err)
+	if !shell.IsShellExecutableAvailable("bash") {
+		t.Skip("bash unavailable")
 	}
 	repo := t.TempDir()
 	dir := filepath.Join(repo, "omd-shells", "bash")
@@ -178,5 +179,38 @@ func TestInitRepairPreviewsRuntimeChanges(t *testing.T) {
 		if data, err := os.ReadFile(private); err != nil || string(data) != "stale" {
 			t.Fatalf("preview changed private init: %q, %v", data, err)
 		}
+	}
+}
+
+func TestInitRepairAccountsForLineEndings(t *testing.T) {
+	if !shell.IsShellExecutableAvailable("bash") {
+		t.Skip("bash unavailable")
+	}
+	repo := t.TempDir()
+	if err := shell.InitializeShellDirectory(repo, "bash"); err != nil {
+		t.Fatal(err)
+	}
+	initPath, _ := shell.GetInitScriptPath(repo, "bash")
+	for _, tc := range []struct {
+		name, script string
+		regenerate   bool
+	}{
+		{"line endings alone", "if true; then\r\n  :\r\nfi\r\n", false},
+		{"invalid after normalization", "if true; then\r\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(initPath, []byte(tc.script), 0644); err != nil {
+				t.Fatal(err)
+			}
+			ctx := context{repoPath: repo, shellName: "bash", quiet: true}
+			results := checkInitScriptSyntax(ctx)
+			if len(results) != 2 || (results[1].repair != "") != tc.regenerate {
+				t.Fatalf("unexpected init repairs: %+v", results)
+			}
+			data, err := os.ReadFile(initPath)
+			if err != nil || string(data) != tc.script {
+				t.Fatalf("preview changed script: %q, %v", data, err)
+			}
+		})
 	}
 }

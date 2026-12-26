@@ -575,20 +575,18 @@ func compareRemoteRefs(r *git.Repository, headRef *plumbing.Reference, remoteRef
 		return "", fmt.Errorf("failed to inspect local commit %s: %w", localHash.String(), err)
 	}
 
-	remoteHasLocal, remoteDepthExceeded, err := commitContainsAncestor(remoteCommit, localHash, depthLimit)
-	if err != nil {
-		return "", fmt.Errorf("failed to compare local and remote commits: %w", err)
-	}
+	remoteHasLocal, remoteDepthExceeded, remoteErr := commitContainsAncestor(remoteCommit, localHash, depthLimit)
 	if remoteHasLocal {
 		return RemoteSyncRemoteAhead, nil
 	}
 
-	localHasRemote, localDepthExceeded, err := commitContainsAncestor(localCommit, remoteBranchHash, depthLimit)
-	if err != nil {
-		return "", fmt.Errorf("failed to compare local and remote commits: %w", err)
-	}
+	// A shallow boundary can interrupt one walk while the other still proves ancestry.
+	localHasRemote, localDepthExceeded, localErr := commitContainsAncestor(localCommit, remoteBranchHash, depthLimit)
 	if localHasRemote {
 		return RemoteSyncLocalAhead, nil
+	}
+	if err := errors.Join(remoteErr, localErr); err != nil {
+		return "", fmt.Errorf("failed to compare local and remote commits: %w", err)
 	}
 	if remoteDepthExceeded {
 		return RemoteSyncRemoteSignificantlyAhead, nil
