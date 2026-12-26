@@ -11,13 +11,18 @@ import (
 )
 
 func checkLinkings(ctx context) []result {
+	results, _ := inspectLinkings(ctx)
+	return results
+}
+
+func inspectLinkings(ctx context) ([]result, *int) {
 	var results []result
 	links, err := symlink.LoadLinkings(ctx.repoPath)
 	if err != nil {
-		return addResult(results, ctx, errorResult("Dotfile registrations", err.Error(), false), nil)
+		return addResult(results, ctx, errorResult("Dotfile registrations", err.Error(), false), nil), nil
 	}
 	if err := symlink.ValidateLinkings(ctx.repoPath, links); err != nil {
-		return addResult(results, ctx, errorResult("Dotfile registrations", err.Error(), false), nil)
+		return addResult(results, ctx, errorResult("Dotfile registrations", err.Error(), false), nil), nil
 	}
 	results = addResult(results, ctx, okResult("Dotfile registrations"), nil)
 	keys := make([]string, 0, len(links))
@@ -60,5 +65,7 @@ func checkLinkings(ctx context) []result {
 		}
 		results = addResult(results, ctx, okResult("Dotfile "+key), nil)
 	}
-	return results
+	counts := countResults(results)
+	drift := counts.warningCount + counts.errorCount
+	return results, &drift
 }

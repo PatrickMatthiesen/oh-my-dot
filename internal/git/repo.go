@@ -499,25 +499,48 @@ func GetRemoteSyncState() (RemoteSyncState, error) {
 		return "", fmt.Errorf("failed to open repository: %w", err)
 	}
 
-	headRef, err := r.Head()
+	defer r.Close()
+	headRef, err := currentSyncBranch(r)
 	if err != nil {
-		return "", fmt.Errorf("failed to get current branch: %w", err)
-	}
-
-	if !headRef.Name().IsBranch() {
-		return "", fmt.Errorf("cannot check updates from detached HEAD")
+		return "", err
 	}
 
 	remote, err := r.Remote("origin")
 	if err != nil {
 		return "", fmt.Errorf("no remote 'origin' configured: %w", err)
 	}
+	if len(remote.Config().URLs) == 0 {
+		return "", fmt.Errorf("remote 'origin' has no URL configured")
+	}
 
 	remoteRefs, err := ListRemote(repoPath, remote.Config().URLs[0], 15)
 	if err != nil {
 		return "", fmt.Errorf("unable to access remote repository: %w", err)
 	}
+	return compareRemoteRefs(r, headRef, remoteRefs)
+}
 
+// CompareRemoteRefs reports the current branch's sync state using already listed remote refs.
+func CompareRemoteRefs(repo *git.Repository, remoteRefs []*plumbing.Reference) (RemoteSyncState, error) {
+	headRef, err := currentSyncBranch(repo)
+	if err != nil {
+		return "", err
+	}
+	return compareRemoteRefs(repo, headRef, remoteRefs)
+}
+
+func currentSyncBranch(repo *git.Repository) (*plumbing.Reference, error) {
+	headRef, err := repo.Head()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get current branch: %w", err)
+	}
+	if !headRef.Name().IsBranch() {
+		return nil, fmt.Errorf("cannot check updates from detached HEAD")
+	}
+	return headRef, nil
+}
+
+func compareRemoteRefs(r *git.Repository, headRef *plumbing.Reference, remoteRefs []*plumbing.Reference) (RemoteSyncState, error) {
 	remoteBranchRefName := plumbing.NewBranchReferenceName(headRef.Name().Short())
 	var remoteBranchHash plumbing.Hash
 	found := false

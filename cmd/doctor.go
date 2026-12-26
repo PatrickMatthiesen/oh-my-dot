@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
@@ -10,9 +11,8 @@ import (
 )
 
 var doctorCmd = &cobra.Command{
-	Use:     "doctor",
-	Aliases: []string{"status"},
-	Short:   "Check repository and shell framework health",
+	Use:   "doctor",
+	Short: "Check repository and shell framework health",
 	Long: `Diagnose and validate repository and shell framework configuration.
 
 Checks performed:

@@ -292,7 +292,6 @@ accepts reachable empty remotes; unreachable remotes still fail.
 Normal init asks for a URL once. Leave it blank for a local repository.
 Use `oh-my-dot config set remote-url <url>` later to update both origin and
 the saved setting. Use `oh-my-dot config set remote-url ""` to remove origin.
-`status` is an alias for `doctor`.
 
 The doctor checks:
 
@@ -310,6 +309,31 @@ error with instructions for setting your name and email; `doctor --fix` does not
 choose an identity for you. Missing or inaccessible remotes produce warnings in
 doctor. Local `add` and `remove` operations do not contact the remote. Remote read
 access does not guarantee push permission.
+
+### Repository status
+
+`oh-my-dot status` summarizes the repository path, Git worktree, sync with
+origin, linked files with drift, doctor warning and error counts, and effective
+enabled and disabled feature counts by shell. A local repository without an
+origin is normal. Use `doctor` for individual checks and repair instructions.
+
+```sh
+oh-my-dot status
+oh-my-dot status --shell bash --offline
+oh-my-dot status --json
+```
+
+`--shell` limits the shell feature counts and shell diagnostics. `--offline`
+skips the origin lookup. With `--json`, stdout contains one object with
+`schemaVersion: 1`, `repoPath`, `git`, `linkedFileDrift`, `doctor`, and `shells`.
+`git.worktree` is `clean`, `dirty`, or `unknown`. `git.origin` is `up-to-date`,
+`ahead`, `behind`, `diverged`, `no-remote`, or `unknown` when the comparison is
+unavailable. If the origin tip is absent from the local Git history, status
+reports `behind` until a fetch makes it possible to detect divergence.
+`linkedFileDrift` counts missing, broken, or mismatched links and sources.
+It is `null` for unreadable registrations. A shell's `features` is `null` for
+an unreadable shared manifest. A successful report exits with zero even when
+diagnostics find errors. Use `doctor` for a failing health check.
 
 ### PowerShell Support
 

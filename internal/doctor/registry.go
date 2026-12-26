@@ -23,24 +23,21 @@ func runChecksWithOptions(repoPath string, shellsToCheck []string, fix, quiet, o
 	ctx := context{repoPath: repoPath, fix: fix, quiet: quiet, offline: offline}
 	allResults := checkRepository(ctx)
 	allResults = append(allResults, checkLinkings(ctx)...)
+	return append(allResults, checkShells(ctx, shellsToCheck)...)
+}
 
+func checkShells(ctx context, shellsToCheck []string) []result {
+	var results []result
 	for _, shellName := range shellsToCheck {
-		if !quiet {
+		if !ctx.quiet {
 			fileops.ColorPrintfn(fileops.Cyan, "\nChecking %s shell...", shellName)
 		}
 
-		ctx := context{
-			repoPath:  repoPath,
-			shellName: shellName,
-			fix:       fix,
-			quiet:     quiet,
-			offline:   offline,
-		}
-
+		ctx.shellName = shellName
 		for _, check := range registeredChecks() {
-			allResults = append(allResults, check.run(ctx)...)
+			results = append(results, check.run(ctx)...)
 		}
 	}
 
-	return allResults
+	return results
 }
