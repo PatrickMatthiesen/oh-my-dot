@@ -91,12 +91,18 @@ func normalizeShellName(name string) string {
 
 // IsShellExecutableAvailable reports whether the current environment can resolve a shell executable.
 func IsShellExecutableAvailable(shellName string) bool {
-	if shellName == "powershell" {
-		_, _, err := resolvePowerShellExecutable()
-		return err == nil
-	}
-	_, err := resolveUnixProfileExecutable(shellName)
+	_, err := ResolveShellExecutable(shellName)
 	return err == nil
+}
+
+// ResolveShellExecutable returns the executable selected by shell detection,
+// skipping the Windows WSL launcher when looking for a native Bash.
+func ResolveShellExecutable(shellName string) (string, error) {
+	if shellName == "powershell" {
+		_, path, err := resolvePowerShellExecutable()
+		return path, err
+	}
+	return resolveUnixProfileExecutable(shellName)
 }
 
 func resolveUnixProfileExecutable(shellName string) (string, error) {

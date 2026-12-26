@@ -68,7 +68,8 @@ func TestInitScriptSyntaxCommand(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := initScriptSyntaxCommand(tt.shellName, "init-script")
+			executable := filepath.Join(t.TempDir(), "selected-shell.exe")
+			got := initScriptSyntaxCommand(tt.shellName, executable, "init-script")
 			if tt.wantNil {
 				if got != nil {
 					t.Fatalf("initScriptSyntaxCommand(%q) = %v, want nil", tt.shellName, got)
@@ -76,8 +77,8 @@ func TestInitScriptSyntaxCommand(t *testing.T) {
 				return
 			}
 
-			if got == nil {
-				t.Fatalf("initScriptSyntaxCommand(%q) = nil, want command", tt.shellName)
+			if got == nil || got.Path != executable {
+				t.Fatalf("initScriptSyntaxCommand(%q) = %v, want %s", tt.shellName, got, executable)
 			}
 		})
 	}

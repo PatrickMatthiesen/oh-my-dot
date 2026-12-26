@@ -107,7 +107,8 @@ func checkInitScriptSyntax(ctx context) []result {
 		return results
 	}
 
-	if !shell.IsShellExecutableAvailable(ctx.shellName) {
+	executable, err := shell.ResolveShellExecutable(ctx.shellName)
+	if err != nil {
 		return addResult(results, ctx, warningResult("Init script syntax", fmt.Sprintf("%s executable not found; skipping syntax check", ctx.shellName), false), nil)
 	}
 
@@ -117,7 +118,7 @@ func checkInitScriptSyntax(ctx context) []result {
 
 	results = addResult(results, ctx, okResult("Init script"), nil)
 
-	cmd := initScriptSyntaxCommand(ctx.shellName, initScriptPath)
+	cmd := initScriptSyntaxCommand(ctx.shellName, executable, initScriptPath)
 	if cmd == nil {
 		return results
 	}
@@ -127,7 +128,7 @@ func checkInitScriptSyntax(ctx context) []result {
 		// Doctor fixes line endings before checking syntax. Preview that same
 		// input without replacing a valid script just because it contains CRLF.
 		if data, readErr := os.ReadFile(initScriptPath); readErr == nil && strings.Contains(string(data), "\r") {
-			normalized := exec.Command(cmd.Path, "-n")
+			normalized := exec.Command(executable, "-n")
 			normalized.Stdin = strings.NewReader(fileops.NormalizeLineEndings(string(data)))
 			output, err = normalized.CombinedOutput()
 		}
@@ -160,18 +161,10 @@ func initRepair(results []result, ctx context, name, message string) []result {
 	})
 }
 
-func initScriptSyntaxCommand(shellName, initScriptPath string) *exec.Cmd {
-	validatedPath := shellValidationPath(initScriptPath)
-
+func initScriptSyntaxCommand(shellName, executable, initScriptPath string) *exec.Cmd {
 	switch shellName {
-	case "bash":
-		return exec.Command("bash", "-n", validatedPath)
-	case "zsh":
-		return exec.Command("zsh", "-n", validatedPath)
-	case "fish":
-		return exec.Command("fish", "-n", validatedPath)
-	case "posix":
-		return exec.Command("sh", "-n", validatedPath)
+	case "bash", "zsh", "fish", "posix":
+		return exec.Command(executable, "-n", shellValidationPath(initScriptPath))
 	default:
 		return nil
 	}
