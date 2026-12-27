@@ -13,7 +13,7 @@ import (
 	"github.com/PatrickMatthiesen/oh-my-dot/internal/fileops"
 )
 
-//go:embed features/**/*
+//go:embed features
 var featureTemplates embed.FS
 
 // posixCompatibleShells lists shells that can fall back to posix implementation
@@ -26,44 +26,33 @@ var posixCompatibleShells = map[string]bool{
 // GetFeatureTemplate retrieves the template content for a feature and shell
 // Falls back to posix.sh for POSIX-compatible shells if shell-specific template doesn't exist
 func GetFeatureTemplate(featureName, shellName string) (string, error) {
-	ext := GetShellExtension(shellName)
-	templatePath := fmt.Sprintf("features/%s/%s%s", featureName, shellName, ext)
-
-	content, err := featureTemplates.ReadFile(templatePath)
-	if err != nil {
-		// If shell-specific template not found and shell is POSIX-compatible, try posix fallback
-		if posixCompatibleShells[shellName] {
-			posixPath := fmt.Sprintf("features/%s/posix.sh", featureName)
-			content, posixErr := featureTemplates.ReadFile(posixPath)
-			if posixErr == nil {
+	metadata, ok := GetFeature(featureName)
+	if !ok {
+		return "", fmt.Errorf("template not found for unknown feature %q", featureName)
+	}
+	// Prefer a shell-specific template in either layout before falling back.
+	files := []string{shellName + GetShellExtension(shellName)}
+	if posixCompatibleShells[shellName] {
+		files = append(files, "posix.sh")
+	}
+	var err error
+	for _, file := range files {
+		for _, dir := range []string{"features/" + metadata.Category + "/", "features/"} {
+			var content []byte
+			content, err = featureTemplates.ReadFile(dir + featureName + "/" + file)
+			if err == nil {
 				return string(content), nil
 			}
 		}
-		return "", fmt.Errorf("template not found for feature %s and shell %s: %w", featureName, shellName, err)
 	}
-
-	return string(content), nil
+	return "", fmt.Errorf("template not found for feature %s and shell %s: %w", featureName, shellName, err)
 }
 
 // HasFeatureTemplate checks if a template exists for a feature and shell
 // Returns true if either shell-specific or posix fallback exists
 func HasFeatureTemplate(featureName, shellName string) bool {
-	ext := GetShellExtension(shellName)
-	templatePath := fmt.Sprintf("features/%s/%s%s", featureName, shellName, ext)
-
-	_, err := featureTemplates.ReadFile(templatePath)
-	if err == nil {
-		return true
-	}
-
-	// Check for posix fallback if shell is POSIX-compatible
-	if posixCompatibleShells[shellName] {
-		posixPath := fmt.Sprintf("features/%s/posix.sh", featureName)
-		_, posixErr := featureTemplates.ReadFile(posixPath)
-		return posixErr == nil
-	}
-
-	return false
+	_, err := GetFeatureTemplate(featureName, shellName)
+	return err == nil
 }
 
 // WriteFeatureTemplate writes a feature template to the user's repository

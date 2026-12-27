@@ -84,6 +84,9 @@ func TestFeatureDryRunMatchesFileChanges(t *testing.T) {
 		output string
 	}{
 		{"shared add across shells", nil, []string{"add", "git-prompt", "--all"}, "Create omd-shells/zsh/features/git-prompt.zsh"},
+		{"shared group across shells", nil, []string{"group", "add", "node-dev", "--all"}, "nvm.fish"},
+		{"private group", nil, []string{"group", "add", "navigation", "--shell", "bash", "--local"}, "Create omd-shells/bash/.local/features/zoxide.sh"},
+		{"partial group", [][]string{{"add", "docker-completion", "--shell", "bash"}}, []string{"group", "add", "devops", "--shell", "bash"}, "Update omd-shells/bash/enabled.json"},
 		{"disabled add", nil, []string{"add", "git-prompt", "--shell", "bash", "--disabled"}, "git-prompt (eager, disabled)"},
 		{"private first custom feature", nil, []string{"add", "private-aliases", "--shell", "bash", "--local"}, "Create omd-shells/bash/.local/features/private-aliases.sh"},
 		{"private first catalog feature", nil, []string{"add", "git-prompt", "--shell", "bash", "--local"}, "Create omd-shells/bash/.local/generated.json"},
