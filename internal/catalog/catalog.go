@@ -45,6 +45,83 @@ type FeatureMetadata struct {
 
 // Catalog is the global feature catalog
 var Catalog = map[string]FeatureMetadata{
+	"starship": {
+		Name:            "starship",
+		Description:     "Starship cross-shell prompt",
+		Category:        "prompt",
+		DefaultStrategy: "eager",
+		SupportedShells: []string{"bash", "zsh", "fish", "powershell"},
+	},
+	"fzf": {
+		Name:            "fzf",
+		Description:     "Fuzzy finder key bindings and shell integration",
+		Category:        "tool",
+		DefaultStrategy: "eager",
+		SupportedShells: []string{"bash", "zsh", "fish"},
+	},
+	"zoxide": {
+		Name:            "zoxide",
+		Description:     "Jump to frequently used directories with zoxide",
+		Category:        "tool",
+		DefaultStrategy: "eager",
+		SupportedShells: []string{"bash", "zsh", "fish", "powershell"},
+	},
+	"atuin": {
+		Name:            "atuin",
+		Description:     "Search shell history with Atuin",
+		Category:        "tool",
+		DefaultStrategy: "eager",
+		SupportedShells: []string{"bash", "zsh", "fish"},
+	},
+	"mise": {
+		Name:            "mise",
+		Description:     "Activate mise development tools and environments",
+		Category:        "environment",
+		DefaultStrategy: "eager",
+		SupportedShells: []string{"bash", "zsh", "fish"},
+	},
+	"direnv": {
+		Name:            "direnv",
+		Description:     "Load allowed directory environments with direnv",
+		Category:        "environment",
+		DefaultStrategy: "eager",
+		SupportedShells: []string{"bash", "zsh", "fish"},
+	},
+	"gh-completion": {
+		Name:            "gh-completion",
+		Description:     "GitHub CLI command completion",
+		Category:        "completion",
+		DefaultStrategy: "eager",
+		SupportedShells: []string{"bash", "zsh", "fish", "powershell"},
+	},
+	"bun-completion": {
+		Name:            "bun-completion",
+		Description:     "Bun subcommand completion",
+		Category:        "completion",
+		DefaultStrategy: "eager",
+		SupportedShells: []string{"bash", "zsh", "fish"},
+	},
+	"pnpm-completion": {
+		Name:            "pnpm-completion",
+		Description:     "pnpm command completion",
+		Category:        "completion",
+		DefaultStrategy: "eager",
+		SupportedShells: []string{"bash", "zsh", "fish", "powershell"},
+	},
+	"helm-completion": {
+		Name:            "helm-completion",
+		Description:     "Helm command completion",
+		Category:        "completion",
+		DefaultStrategy: "eager",
+		SupportedShells: []string{"bash", "zsh", "fish", "powershell"},
+	},
+	"az-completion": {
+		Name:            "az-completion",
+		Description:     "Azure CLI command completion with argcomplete",
+		Category:        "completion",
+		DefaultStrategy: "eager",
+		SupportedShells: []string{"bash", "zsh"},
+	},
 	"core-aliases": {
 		Name:            "core-aliases",
 		Description:     "Essential command aliases (ls, cd, git shortcuts)",

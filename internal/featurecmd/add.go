@@ -403,6 +403,10 @@ func featureInstallLabel(feature catalog.FeatureMetadata, selectedShells []strin
 }
 
 func (state *commandState) addSelectedFeatures(repoPath string, selectedShells []string, selectedFeatures []catalog.FeatureMetadata, installedFeaturesByShell map[string]map[string]bool, promptOptions func(catalog.FeatureMetadata) (map[string]any, error)) error {
+	return state.addFeatureBatch(repoPath, selectedShells, selectedFeatures, installedFeaturesByShell, promptOptions, "Add shell features (interactive)")
+}
+
+func (state *commandState) addFeatureBatch(repoPath string, selectedShells []string, selectedFeatures []catalog.FeatureMetadata, installedFeaturesByShell map[string]map[string]bool, promptOptions func(catalog.FeatureMetadata) (map[string]any, error), commitMessage string) error {
 	if !state.flagLocal {
 		if err := preflightFeatureMutation(repoPath); err != nil {
 			return err
@@ -499,7 +503,7 @@ func (state *commandState) addSelectedFeatures(repoPath string, selectedShells [
 
 	if addedCount > 0 {
 		if !state.flagLocal {
-			if err := autoCommitShellFeatureChanges("Add shell features (interactive)"); err != nil {
+			if err := autoCommitShellFeatureChanges(commitMessage); err != nil {
 				return fmt.Errorf("failed to commit shell feature changes: %w", err)
 			}
 		}

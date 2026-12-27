@@ -193,7 +193,7 @@ Examples:
 	featureEnableCmd.Flags().BoolVar(&state.flagAll, "all", false, "Enable in every shell where installed")
 	featureEnableCmd.Flags().BoolVar(&state.flagLocal, "local", false, "Set a device-local load override without committing")
 	featureDisableCmd.Flags().BoolVar(&state.flagLocal, "local", false, "Set a device-local load override without committing")
-	featureCmd.AddCommand(featureConfigureCmd, featureAddCmd, featureUpdateCmd, featureRemoveCmd, featureMoveCmd, featureListCmd, featureEnableCmd, featureDisableCmd, featureInfoCmd)
+	featureCmd.AddCommand(state.groupCommand(), featureConfigureCmd, featureAddCmd, featureUpdateCmd, featureRemoveCmd, featureMoveCmd, featureListCmd, featureEnableCmd, featureDisableCmd, featureInfoCmd)
 
 	featureAddCmd.Flags().BoolVar(&state.flagLocal, "local", false, "Install this device only; private configuration and scripts are not committed")
 	featureAddCmd.Flags().BoolVarP(&state.flagInteractive, "interactive", "i", false, "Browse and select features from catalog")

@@ -28,7 +28,7 @@ var listPowerShellModules = func() (map[string]bool, error) {
 	defer cancel()
 	// Fixed module names only; this inspects availability without importing modules
 	// or loading profiles. No install command runs during inspection or activation.
-	output, err := exec.CommandContext(ctx, executable, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Get-Module -ListAvailable -Name posh-git,Terminal-Icons | Select-Object -ExpandProperty Name -Unique").Output()
+	output, err := exec.CommandContext(ctx, executable, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "Get-Module -ListAvailable -Name posh-git,Terminal-Icons,PSReadLine | Select-Object -ExpandProperty Name -Unique").Output()
 	if err != nil {
 		return nil, fmt.Errorf("inspect PowerShell modules: %w", err)
 	}
@@ -69,7 +69,7 @@ func CheckRequirementsForFeatures(shellName string, features []manifest.FeatureC
 				if _, err := lookupRequirementCommand(requirement.Name); err != nil {
 					warnings = append(warnings, fmt.Sprintf("%s is configured but %s is not installed. %s", feature.Name, requirement.Name, requirement.Instruction))
 				}
-			} else {
+			} else if requirement.Kind == "module" {
 				if !checkedModules {
 					modules, moduleErr = listPowerShellModules()
 					checkedModules = true

@@ -141,6 +141,71 @@ oh-my-dot feature add core-aliases --all
 
 When no `--shell` flag is provided, oh-my-dot tries to detects your current shell and adds the feature to it.
 
+### Feature groups
+
+Use a group to add several catalog features in a fixed order. List and inspect
+groups even before initializing a dotfiles repository.
+
+```sh
+oh-my-dot feature group list
+oh-my-dot feature group info devops
+oh-my-dot feature group add -i
+oh-my-dot feature group add devops --shell bash --dry-run
+oh-my-dot feature group add devops --shell bash --no-interactive
+oh-my-dot feature group add prompt-and-ui --shell powershell --option theme=pure --local
+```
+
+| Group | Members in order |
+| --- | --- |
+| `devops` | `kubectl-completion`, `docker-completion`, `terraform-completion`, `aws-completion`, `gcloud-completion` |
+| `environments` | `mise`, `direnv` |
+| `navigation` | `fzf`, `zoxide`, `atuin` |
+| `node-dev` | `nvm`, `bun-completion`, `pnpm-completion` |
+| `powershell-productivity` | `powershell-aliases`, `powershell-psreadline`, `terminal-icons`, `posh-git`, `winget-completion` |
+| `prompt-and-ui` | `terminal-icons` on PowerShell, then `oh-my-posh` |
+
+The plan shows each member and its prerequisites before installation. In a
+terminal, confirm the plan or cancel. For scripts, specify a group and use
+`--shell bash,zsh` or `--all`. Each shell gets only compatible members. A
+shell with no compatible members fails validation. Use `--dry-run` with an
+explicit selection to see file changes without prompts or writes.
+
+Groups append missing features using each feature's default strategy, triggers
+and options. Required options without defaults prompt in a terminal. In scripts
+and previews, supply them with `--option`, such as `--option theme=pure` for
+Oh My Posh. Group options apply only to new entries. Use `feature info NAME`
+for accepted values. Existing shared,
+private and disabled features keep their settings and positions. Use
+`feature configure` or `feature move` to change them.
+
+Shared additions create one commit. Use `--local` for private additions or
+`--disabled` to leave new entries inactive. If a write fails, successful
+additions are kept. Groups save individual features only. Run `oh-my-dot apply`
+separately to activate profile hooks. No group installs external tools.
+
+### Catalog integrations
+
+The catalog browser groups features by category. Templates can live in
+`internal/catalog/features/<category>/<name>/` or the original flat layout.
+The CLI and saved configuration always use the feature name alone.
+
+| Category | Features | Supported shells |
+| --- | --- | --- |
+| Prompt | `starship` | Bash, Zsh, Fish, PowerShell |
+| Tool | `fzf`, `atuin` | Bash, Zsh, Fish |
+| Tool | `zoxide` | Bash, Zsh, Fish, PowerShell |
+| Environment | `mise`, `direnv` | Bash, Zsh, Fish |
+| Completion | `gh-completion`, `pnpm-completion`, `helm-completion` | Bash, Zsh, Fish, PowerShell |
+| Completion | `bun-completion` | Bash, Zsh, Fish |
+| Completion | `az-completion` | Bash, Zsh |
+
+These integrations load eagerly and skip missing tools. Initialize Zsh completion
+with `compinit` before the hook. For `nvm`, install `~/.nvm/nvm.sh` on Bash
+or Zsh. Use nvm.fish or Bass with that script on Fish. Azure CLI completion needs
+`register-python-argcomplete`. Bun completion offers common subcommands without
+running Bun's profile installer. Use a recent fzf with shell integration flags.
+Atuin loads after fzf in `navigation` and can take over Ctrl+R.
+
 ### Loading Strategies
 
 Choose when a feature loads with `--strategy`. Run `oh-my-dot apply` to regenerate existing init scripts after an upgrade.
